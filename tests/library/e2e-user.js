@@ -56,9 +56,9 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
   });
   await step('PDF 열기: 캔버스에 실제 PDF가 그려진다(붉은 제목 픽셀)', async () => {
     await page.fill('#lib-q', '입문 교재'); await page.click('.lib-row:has-text("입문 교재")');
-    await page.waitForFunction(() => { const c = document.getElementById('lv-canvas'); return c && c.width > 100 && document.getElementById('lv-msg').style.display === 'none'; }, null, { timeout: 15000 });
+    await page.waitForFunction(() => { const c = document.querySelector('#lv-pagebox .lv-page canvas'); return c && c.width > 100 && document.getElementById('lv-msg').style.display === 'none'; }, null, { timeout: 15000 });
     await page.waitForTimeout(800);
-    const red = await page.evaluate(() => { const c = document.getElementById('lv-canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 60 && d[i + 2] < 60) n++; return n; });
+    const red = await page.evaluate(() => { const c = document.querySelector('#lv-pagebox .lv-page canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 60 && d[i + 2] < 60) n++; return n; });
     assert.ok(red > 200, '붉은 제목 픽셀 수: ' + red);
     assert.equal(await page.textContent('#lv-pageno'), '1 / 3');
     await page.screenshot({ path: C.OUT + '/e2e_lib_viewer.png' });
@@ -70,17 +70,60 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
     assert.equal(ctx.pages().length, 1);
     assert.equal(await page.$$eval('#lib-viewer a, #lib-viewer img, #lib-viewer iframe, #lib-viewer embed, #lib-viewer object', e => e.length), 0);
   });
-  await step('페이지 이동 / 확대·축소', async () => {
-    await page.click('#lv-next'); assert.equal(await page.textContent('#lv-pageno'), '2 / 3');
-    await page.click('#lv-next'); assert.equal(await page.textContent('#lv-pageno'), '3 / 3');
+  await step('PDF는 모든 쪽이 아래로 이어지고, 스크롤하면 현재 쪽이 바뀐다', async () => {
+    assert.equal(await page.$$eval('#lv-pagebox .lv-page', e => e.length), 3);
+    const top = await page.$$eval('#lv-pagebox .lv-page', e => e.map(x => x.offsetTop));
+    assert.ok(top[0] < top[1] && top[1] < top[2], '세로로 이어 붙어야 함: ' + top);
+    await page.evaluate(t => { document.getElementById('lv-stage').scrollTop = t; }, top[1] - 10);
+    await page.waitForFunction(() => document.getElementById('lv-pageno').textContent === '2 / 3', null, { timeout: 5000 });
+    await page.evaluate(() => { const s = document.getElementById('lv-stage'); s.scrollTop = s.scrollHeight; });
+    await page.waitForFunction(() => document.getElementById('lv-pageno').textContent === '3 / 3', null, { timeout: 5000 });
+    await page.waitForFunction(() => !!document.querySelector('#lv-pagebox .lv-page:nth-child(3) canvas'), null, { timeout: 10000 });
+  });
+  await step('‹ › 버튼은 해당 쪽 위로 이동한다', async () => {
+    await page.click('#lv-prev'); assert.equal(await page.textContent('#lv-pageno'), '2 / 3');
+    const t2 = await page.$eval('#lv-pagebox .lv-page:nth-child(2)', e => e.offsetTop);
+    assert.ok(Math.abs(await page.$eval('#lv-stage', e => e.scrollTop) - (t2 - 10)) < 3);
+    await page.click('#lv-prev'); assert.equal(await page.textContent('#lv-pageno'), '1 / 3');
+    assert.equal(await page.$eval('#lv-prev', e => e.disabled), true);
+    await page.click('#lv-next'); await page.click('#lv-next'); assert.equal(await page.textContent('#lv-pageno'), '3 / 3');
     assert.equal(await page.$eval('#lv-next', e => e.disabled), true);
     await page.click('#lv-prev'); assert.equal(await page.textContent('#lv-pageno'), '2 / 3');
-    const w0 = await page.$eval('#lv-canvas', e => parseInt(e.style.width));
+  });
+  await step('멀리 떨어진 쪽은 그림을 비워 메모리를 아낀다', async () => {
+    await page.click('#lv-prev'); await page.waitForTimeout(600);
+    const r = await page.evaluate(() => [...document.querySelectorAll('#lv-pagebox .lv-page')].map(e => !!e.querySelector('canvas')));
+    assert.equal(r[0], true, '지금 보는 쪽은 그려져 있어야 함');
+    const n = await page.evaluate(() => LIBV.items.filter(i => i.key !== null).length);
+    assert.ok(n >= 1 && n <= 3, '그려진 쪽 수: ' + n);
+  });
+  await step('확대/축소: 버튼', async () => {
+    const w0 = await page.$eval('#lv-pagebox .lv-page', e => parseInt(e.style.width));
     await page.click('button[aria-label="확대"]'); await page.waitForTimeout(500);
     assert.equal(await page.textContent('#lv-zoom'), '125%');
-    const w1 = await page.$eval('#lv-canvas', e => parseInt(e.style.width)); assert.ok(w1 > w0 * 1.2, w0 + ' → ' + w1);
+    const w1 = await page.$eval('#lv-pagebox .lv-page', e => parseInt(e.style.width)); assert.ok(w1 > w0 * 1.2, w0 + ' → ' + w1);
     await page.click('button[aria-label="축소"]'); await page.click('button[aria-label="축소"]'); await page.waitForTimeout(500);
     assert.equal(await page.textContent('#lv-zoom'), '75%');
+    await page.click('button[aria-label="확대"]'); await page.waitForTimeout(400);
+    assert.equal(await page.textContent('#lv-zoom'), '100%');
+  });
+  await step('컴퓨터: Ctrl+휠은 확대/축소, 그냥 휠은 스크롤', async () => {
+    await page.mouse.move(200, 400);
+    const st0 = await page.$eval('#lv-stage', e => e.scrollTop), z0 = await page.evaluate(() => LIBV.zoom);
+    await page.mouse.wheel(0, 300); await page.waitForTimeout(300);
+    assert.ok(await page.$eval('#lv-stage', e => e.scrollTop) > st0, '그냥 휠은 아래로 스크롤');
+    assert.equal(await page.evaluate(() => LIBV.zoom), z0, '그냥 휠은 배율을 바꾸지 않음');
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -100); await page.waitForTimeout(30); }
+    await page.keyboard.up('Control'); await page.waitForTimeout(600);
+    const z1 = await page.evaluate(() => LIBV.zoom); assert.ok(z1 > z0 * 1.3, 'Ctrl+휠(위로) 확대: ' + z0 + ' → ' + z1);
+    assert.equal(await page.textContent('#lv-zoom'), Math.round(z1 * 100) + '%');
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 100); await page.waitForTimeout(30); }
+    await page.keyboard.up('Control'); await page.waitForTimeout(600);
+    const z2 = await page.evaluate(() => LIBV.zoom); assert.ok(z2 < z1 * 0.85, 'Ctrl+휠(아래로) 축소: ' + z1 + ' → ' + z2);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('lv-pagebox')).transform), 'none');
+    await page.evaluate(() => libZoomSet(1)); await page.waitForTimeout(400);
   });
   await step('두 손가락 핀치로 확대된다', async () => {
     const cdp = await ctx.newCDPSession(page);
@@ -114,8 +157,8 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
   });
   await step('이미지 열기: 캔버스에 그려지고 쪽 이동 버튼은 숨겨진다', async () => {
     await page.fill('#lib-q', '제품 사진'); await page.click('.lib-row:has-text("제품 사진")');
-    await page.waitForFunction(() => document.getElementById('lv-msg').style.display === 'none' && document.getElementById('lv-canvas').width > 100, null, { timeout: 10000 });
-    const colored = await page.evaluate(() => { const c = document.getElementById('lv-canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0 && (d[i] > 150 || d[i + 2] > 150)) n++; return n; });
+    await page.waitForFunction(() => document.getElementById('lv-msg').style.display === 'none' && (document.querySelector('#lv-pagebox .lv-page canvas')||{}).width > 100, null, { timeout: 10000 });
+    const colored = await page.evaluate(() => { const c = document.querySelector('#lv-pagebox .lv-page canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0 && (d[i] > 150 || d[i + 2] > 150)) n++; return n; });
     assert.ok(colored > 1000);
     assert.equal(await page.$eval('#lv-pager', e => e.style.display), 'none');
     await page.screenshot({ path: C.OUT + '/e2e_lib_image.png' });
@@ -141,7 +184,7 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
     const names = await u2.page.$$eval('#lib-body .lib-card .nm', e => e.map(x => x.textContent));
     assert.deepEqual(names, ['교육과정', '제품 자료', '특별 과정']);
     await u2.page.click('.lib-card:has-text("특별 과정")'); await u2.page.click('.lib-row:has-text("비공개 교재")');
-    await u2.page.waitForFunction(() => document.getElementById('lv-msg').style.display === 'none' && document.getElementById('lv-canvas').width > 100, null, { timeout: 15000 });
+    await u2.page.waitForFunction(() => document.getElementById('lv-msg').style.display === 'none' && (document.querySelector('#lv-pagebox .lv-page canvas')||{}).width > 100, null, { timeout: 15000 });
   });
   await step('토큰이 없을 때(서버 미설정 등) 안내와 로그아웃 버튼', async () => {
     await u2.page.click('button[aria-label="닫기"]');

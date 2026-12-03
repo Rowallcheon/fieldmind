@@ -618,7 +618,9 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
 .lv-grp{display:flex;align-items:center;gap:4px;}
 .lv-grp span{min-width:56px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;}
 .lv-stage{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:10px 8px calc(16px + env(safe-area-inset-bottom));touch-action:pan-x pan-y;position:relative;}
-.lv-page{margin:0 auto;width:max-content;max-width:none;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.5);}
+.lv-stage{outline:none;}
+.lv-pages{display:flex;flex-direction:column;align-items:center;width:max-content;min-width:100%;}
+.lv-page{position:relative;flex:none;margin:0 0 10px;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.5);overflow:hidden;}
 .lv-page canvas{display:block;pointer-events:none;-webkit-user-drag:none;}
 .lv-msg{position:absolute;left:0;right:0;top:40%;text-align:center;color:#cfd6dd;font-size:14px;padding:0 24px;line-height:1.7;}
 @media print{
@@ -826,7 +828,7 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
     <div class="lv-grp" id="lv-pager"><button type="button" id="lv-prev" onclick="libPage(-1)" aria-label="이전 페이지">‹</button><span id="lv-pageno">1 / 1</span><button type="button" id="lv-next" onclick="libPage(1)" aria-label="다음 페이지">›</button></div>
     <div class="lv-grp"><button type="button" onclick="libZoomBy(-0.25)" aria-label="축소">－</button><span id="lv-zoom">100%</span><button type="button" onclick="libZoomBy(0.25)" aria-label="확대">＋</button></div>
   </div>
-  <div class="lv-stage" id="lv-stage"><div class="lv-page" id="lv-pagebox" style="display:none"><canvas id="lv-canvas"></canvas></div><div class="lv-msg" id="lv-msg"></div></div>
+  <div class="lv-stage" id="lv-stage" tabindex="-1"><div class="lv-pages" id="lv-pagebox" style="display:none"></div><div class="lv-msg" id="lv-msg"></div></div>
 </div>
 
 <div id="screen-admin" class="screen">
@@ -6233,7 +6235,7 @@ function libGo(i){libPath=i<0?[]:libPath.slice(0,i+1);libDraw();document.querySe
 function libOpenById(id){const d=libData&&libData.docs.find(x=>x.id===id);if(d)libOpenDoc(d.id,d.title,d.fileType);}
 
 /* ── 뷰어 ── */
-const LIBV={open:false,run:0,kind:null,pdf:null,bitmap:null,page:1,pages:1,zoom:1,live:null,task:null,rendering:false,again:false};
+const LIBV={open:false,run:0,kind:null,pdf:null,bitmap:null,page:1,pages:1,zoom:1,live:null,items:[],io:null,pumping:false};
 const LIB_PDFJS='3.11.174';
 const LIB_MAX_PIXELS=16000000; // 아이폰 캔버스 메모리 한도를 넘지 않도록 상한
 
@@ -6251,7 +6253,7 @@ function libViewerMsg(t){const m=libV('lv-msg');m.textContent=t||'';m.style.disp
 
 async function libOpenDoc(id,title,fileType){
   libCloseViewer();
-  const run=++LIBV.run;LIBV.open=true;LIBV.zoom=1;LIBV.page=1;LIBV.pages=1;LIBV.kind=fileType;
+  const run=++LIBV.run;LIBV.open=true;LIBV.zoom=1;LIBV.page=1;LIBV.pages=1;LIBV.kind=fileType;LIBV.items=[];
   libV('lib-viewer').hidden=false;document.documentElement.classList.add('lib-open');document.body.style.overflow='hidden';
   libV('lv-title').textContent=title||'';libV('lv-pagebox').style.display='none';libViewerMsg('불러오는 중...');
   libV('lv-pager').style.display=fileType==='pdf'?'':'none';libUpdateBar();
@@ -6263,18 +6265,27 @@ async function libOpenDoc(id,title,fileType){
     if(!res.ok)throw new Error('파일을 불러오지 못했습니다. ('+res.status+')');
     const buf=await res.arrayBuffer();           // 주소는 여기까지만 쓰고 어디에도 남기지 않는다
     if(run!==LIBV.run)return;
+    const sizes=[];                              // 쪽마다 {bw,bh}: 원래 가로·세로 (확대 100% 기준 비율)
     if(r.fileType==='pdf'){
       await libLoadPdfJs();
       const task=pdfjsLib.getDocument({data:new Uint8Array(buf),isEvalSupported:false});
       const pdf=await task.promise;
       if(run!==LIBV.run){pdf.destroy();return;}
       LIBV.pdf=pdf;LIBV.pages=pdf.numPages;
+      for(let i=1;i<=pdf.numPages;i+=20){            // 모든 쪽의 크기를 먼저 알아야 아래로 이어 붙일 수 있다
+        const part=await Promise.all(Array.from({length:Math.min(20,pdf.numPages-i+1)},(_,k)=>pdf.getPage(i+k).then(p=>{const v=p.getViewport({scale:1});return {bw:v.width,bh:v.height};})));
+        if(run!==LIBV.run)return;
+        sizes.push(...part);
+      }
     }else{
       LIBV.bitmap=await libImageBitmap(buf);
       if(run!==LIBV.run){if(LIBV.bitmap.close)LIBV.bitmap.close();LIBV.bitmap=null;return;}
+      sizes.push({bw:LIBV.bitmap.width,bh:LIBV.bitmap.height});
     }
+    libBuildPages(sizes);
     libViewerMsg('');libV('lv-pagebox').style.display='';
-    await libRender();
+    libLayout();libV('lv-stage').scrollTop=0;
+    try{libV('lv-stage').focus({preventScroll:true});}catch(e){}
   }catch(e){
     if(run!==LIBV.run)return;
     libViewerMsg(e.status===401?'인증이 만료되었습니다. 다시 로그인해 주세요.':(e.message||'자료를 열 수 없습니다.'));
@@ -6290,49 +6301,112 @@ function libUpdateBar(){
   libV('lv-prev').disabled=LIBV.page<=1;libV('lv-next').disabled=LIBV.page>=LIBV.pages;
   libV('lv-zoom').textContent=Math.round(LIBV.zoom*100)+'%';
 }
-async function libRender(){
-  if(!LIBV.open)return;
-  if(LIBV.rendering){LIBV.again=true;return;}
-  LIBV.rendering=true;
+/* 쪽 이어 붙이기: 모든 쪽의 빈 틀을 먼저 만들고, 화면 근처(앞뒤 한 화면쯤)의 쪽만 그린다. 멀어지면 그림을 비워 메모리를 아낀다. */
+function libBuildPages(sizes){
+  const box=libV('lv-pagebox'),st=libV('lv-stage');
+  box.textContent='';
+  LIBV.items=sizes.map((s,i)=>{
+    const el=document.createElement('div');el.className='lv-page';box.appendChild(el);
+    const it={n:i+1,bw:s.bw,bh:s.bh,el,w:0,h:0,vis:false,key:null,task:null};el._it=it;return it;
+  });
+  if(LIBV.io)LIBV.io.disconnect();
+  LIBV.io=new IntersectionObserver(es=>{
+    for(const e of es){
+      const it=e.target._it;if(!it)continue;
+      it.vis=e.isIntersecting;
+      if(!it.vis)libRelease(it);
+    }
+    libPump();
+  },{root:st,rootMargin:'120% 0px 120% 0px'});
+  LIBV.items.forEach(it=>LIBV.io.observe(it.el));
+}
+function libRelease(it){
+  if(it.task){try{it.task.cancel();}catch(e){}it.task=null;}
+  if(it.key!==null){it.el.textContent='';it.key=null;}
+}
+function libLayout(){                              // 확대 배율·화면 폭이 바뀔 때 모든 쪽의 크기를 다시 정한다
+  if(!LIBV.open||!LIBV.items.length)return;
+  const avail=Math.max(200,libV('lv-stage').clientWidth-16)*LIBV.zoom;
+  for(const it of LIBV.items){
+    it.w=avail;it.h=avail*it.bh/it.bw;
+    it.el.style.width=Math.floor(it.w)+'px';it.el.style.height=Math.floor(it.h)+'px';
+  }
+  libUpdateBar();libCurrent();libPump();
+}
+function libKey(it){return Math.floor(it.w)+'x'+Math.floor(it.h);}
+function libNeed(it){return it.vis&&it.key!==libKey(it);}
+async function libPump(){                            // 화면 가운데에 가까운 쪽부터 한 장씩 그린다
+  if(LIBV.pumping)return;LIBV.pumping=true;
   try{
-    do{
-      LIBV.again=false;
-      const run=LIBV.run,stage=libV('lv-stage'),canvas=libV('lv-canvas');
-      const avail=Math.max(200,stage.clientWidth-16);
-      let w,h,drawFn;
-      if(LIBV.kind==='pdf'){
-        const page=await LIBV.pdf.getPage(LIBV.page);
-        if(run!==LIBV.run)return;
-        const base=page.getViewport({scale:1}),css=avail/base.width*LIBV.zoom;
-        w=base.width*css;h=base.height*css;
-        const ratio=libRatio(w,h);
-        canvas.width=Math.floor(w*ratio);canvas.height=Math.floor(h*ratio);
-        drawFn=()=>{LIBV.task=page.render({canvasContext:canvas.getContext('2d'),viewport:page.getViewport({scale:css*ratio})});return LIBV.task.promise;};
-      }else{
-        const bm=LIBV.bitmap;if(!bm)return;
-        const css=avail/bm.width*LIBV.zoom;w=bm.width*css;h=bm.height*css;
-        const ratio=libRatio(w,h);
-        canvas.width=Math.floor(w*ratio);canvas.height=Math.floor(h*ratio);
-        drawFn=()=>{const c=canvas.getContext('2d');c.imageSmoothingQuality='high';c.drawImage(bm,0,0,canvas.width,canvas.height);return Promise.resolve();};
-      }
-      canvas.style.width=Math.floor(w)+'px';canvas.style.height=Math.floor(h)+'px';
-      try{await drawFn();}catch(e){if(!(e&&e.name==='RenderingCancelledException'))throw e;}
-      libUpdateBar();
-    }while(LIBV.again&&LIBV.open);
-  }catch(e){libViewerMsg('화면을 그리지 못했습니다.');}
-  finally{LIBV.rendering=false;}
+    while(LIBV.open){
+      const run=LIBV.run,st=libV('lv-stage'),mid=st.scrollTop+st.clientHeight/2;
+      let best=null,bd=Infinity;
+      for(const it of LIBV.items){if(!libNeed(it))continue;const d=Math.abs(it.el.offsetTop+it.h/2-mid);if(d<bd){bd=d;best=it;}}
+      if(!best)break;
+      await libDrawPage(best,run);
+    }
+  }finally{LIBV.pumping=false;}
+}
+async function libDrawPage(it,run){
+  const key=libKey(it),w=it.w,h=it.h,ratio=libRatio(w,h);
+  const cv=document.createElement('canvas');
+  cv.width=Math.max(1,Math.floor(w*ratio));cv.height=Math.max(1,Math.floor(h*ratio));
+  cv.style.cssText='width:100%;height:100%';
+  try{
+    if(LIBV.kind==='pdf'){
+      const page=await LIBV.pdf.getPage(it.n);
+      if(run!==LIBV.run)return;
+      it.task=page.render({canvasContext:cv.getContext('2d'),viewport:page.getViewport({scale:w/it.bw*ratio})});
+      await it.task.promise;
+    }else{
+      const bm=LIBV.bitmap;if(!bm)return;
+      const c=cv.getContext('2d');c.imageSmoothingQuality='high';c.drawImage(bm,0,0,cv.width,cv.height);
+    }
+    if(run!==LIBV.run||!it.vis)return;               // 그리는 사이에 닫았거나 화면에서 멀어졌다
+    it.el.replaceChildren(cv);it.key=key;             // 새 그림이 완성된 뒤에 바꿔 끼워 깜빡임이 없다
+  }catch(e){
+    if(e&&e.name==='RenderingCancelledException')return;
+    it.key=key;libViewerMsg('화면을 그리지 못했습니다.');
+  }finally{it.task=null;}
 }
 function libRatio(w,h){const dpr=Math.min(window.devicePixelRatio||1,2);return Math.max(0.25,Math.min(dpr,Math.sqrt(LIB_MAX_PIXELS/(w*h))));}
-function libPage(d){const n=LIBV.page+d;if(n<1||n>LIBV.pages)return;LIBV.page=n;libV('lv-stage').scrollTop=0;libUpdateBar();libRender();}
+function libCurrent(){                               // 스크롤 위치에 맞춰 "현재 쪽" 표시
+  const st=libV('lv-stage'),its=LIBV.items;if(!its.length)return;
+  let n=1;
+  if(st.scrollTop+st.clientHeight>=st.scrollHeight-2&&st.scrollTop>0)n=its.length;
+  else{const y=st.scrollTop+st.clientHeight*0.3;for(let i=0;i<its.length;i++){if(its[i].el.offsetTop<=y)n=i+1;else break;}}
+  if(n!==LIBV.page){LIBV.page=n;libUpdateBar();}
+}
+function libPage(d){
+  const n=Math.max(1,Math.min(LIBV.pages,LIBV.page+d)),it=LIBV.items[n-1];if(!it||n===LIBV.page)return;
+  LIBV.page=n;libV('lv-stage').scrollTop=Math.max(0,it.el.offsetTop-10);libUpdateBar();
+}
 function libZoomBy(d){libZoomSet(Math.round((LIBV.zoom+d)*100)/100);}
-function libZoomSet(z){LIBV.zoom=Math.max(0.5,Math.min(5,z));libUpdateBar();libRender();}
+function libZoomSet(z,ax,ay){                        // ax, ay: 확대의 기준점(화면 안 위치, 없으면 가운데)
+  z=Math.max(0.5,Math.min(5,z));
+  const st=libV('lv-stage'),box=libV('lv-pagebox');box.style.transform='';
+  if(Math.abs(z-LIBV.zoom)<0.001){libUpdateBar();return;}
+  if(ax==null)ax=st.clientWidth/2;if(ay==null)ay=st.clientHeight/2;
+  const ry=(st.scrollTop+ay)/Math.max(1,st.scrollHeight),rx=(st.scrollLeft+ax)/Math.max(1,st.scrollWidth);
+  LIBV.zoom=z;libLayout();
+  st.scrollTop=ry*st.scrollHeight-ay;st.scrollLeft=rx*st.scrollWidth-ax;   // 보던 자리가 그대로 보이게
+  libCurrent();
+}
+function libLiveZoom(z,ax,ay){                       // 손가락·휠 도중에는 화면 배율만 바꿔 부드럽게 보여주고, 끝나면 다시 그린다
+  const st=libV('lv-stage'),box=libV('lv-pagebox');
+  z=Math.max(0.5,Math.min(5,z));LIBV.live=z;
+  box.style.transformOrigin=(st.scrollLeft+ax-box.offsetLeft)+'px '+(st.scrollTop+ay-box.offsetTop)+'px';
+  box.style.transform='scale('+(z/LIBV.zoom)+')';
+}
 function libCloseViewer(){
   if(!LIBV.open&&!LIBV.pdf&&!LIBV.bitmap)return;
   LIBV.run++;LIBV.open=false;
-  try{if(LIBV.task)LIBV.task.cancel();}catch(e){}
+  if(LIBV.io){LIBV.io.disconnect();LIBV.io=null;}
+  for(const it of LIBV.items)libRelease(it);
+  LIBV.items=[];
+  const box=libV('lv-pagebox');if(box){box.textContent='';box.style.transform='';}
   if(LIBV.pdf){try{LIBV.pdf.destroy();}catch(e){}LIBV.pdf=null;}
   if(LIBV.bitmap){if(LIBV.bitmap.close)LIBV.bitmap.close();LIBV.bitmap=null;}
-  const c=libV('lv-canvas');if(c){c.width=1;c.height=1;}
   const v=libV('lib-viewer');if(v)v.hidden=true;
   document.documentElement.classList.remove('lib-open');document.body.style.overflow='';
 }
@@ -6344,29 +6418,42 @@ function libCloseViewer(){
     const k=(e.key||'').toLowerCase();
     if((e.ctrlKey||e.metaKey)&&(k==='s'||k==='p')){e.preventDefault();e.stopPropagation();showToast('이 자료는 저장하거나 인쇄할 수 없습니다.','error');return;}
     if(k==='escape')libCloseViewer();
-    else if(k==='arrowright'||k==='pagedown')libPage(1);
-    else if(k==='arrowleft'||k==='pageup')libPage(-1);
+    else if(k==='arrowright'||k==='pagedown'){e.preventDefault();libPage(1);}
+    else if(k==='arrowleft'||k==='pageup'){e.preventDefault();libPage(-1);}
     else if(k==='+'||k==='=')libZoomBy(0.25);
     else if(k==='-')libZoomBy(-0.25);
   },true);
   window.addEventListener('beforeprint',()=>{if(LIBV.open)document.documentElement.classList.add('lib-open');});
-  let t=null;window.addEventListener('resize',()=>{if(!LIBV.open)return;clearTimeout(t);t=setTimeout(libRender,200);});
+  let t=null;window.addEventListener('resize',()=>{if(!LIBV.open)return;clearTimeout(t);t=setTimeout(libLayout,200);});
+  const st=document.getElementById('lv-stage');
+  let ticking=false;st.addEventListener('scroll',()=>{if(ticking)return;ticking=true;requestAnimationFrame(()=>{ticking=false;if(LIBV.open){libCurrent();libPump();}});},{passive:true});
+  /* 컴퓨터: Ctrl + 마우스 휠(노트북 터치패드의 두 손가락 벌리기 포함)로 확대/축소. 그냥 휠은 아래로 스크롤 */
+  let wt=null;
+  v.addEventListener('wheel',e=>{
+    if(!LIBV.open)return;
+    if(!(e.ctrlKey||e.metaKey))return;
+    e.preventDefault();
+    const r=st.getBoundingClientRect(),ax=e.clientX-r.left,ay=e.clientY-r.top;
+    let dy=e.deltaY*(e.deltaMode===1?33:1);
+    const f=Math.exp(-dy*(Math.abs(dy)<30?0.01:0.0015));   // 터치패드는 잔걸음이 많아 더 민감하게
+    libLiveZoom((LIBV.live||LIBV.zoom)*f,ax,ay);
+    clearTimeout(wt);wt=setTimeout(()=>{const z=LIBV.live;LIBV.live=null;if(z)libZoomSet(Math.round(z*100)/100,ax,ay);},140);
+  },{passive:false});
   /* 두 손가락 핀치 확대/축소 (페이지 자체 확대는 막혀 있어 직접 처리) */
-  const st=document.getElementById('lv-stage'),dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+  const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
   let pinch=null;
-  st.addEventListener('touchstart',e=>{if(e.touches.length===2){pinch={d:dist(e.touches),z:LIBV.zoom};LIBV.live=LIBV.zoom;e.preventDefault();}},{passive:false});
+  const mid=e=>{const r=st.getBoundingClientRect();return [(e.touches[0].clientX+e.touches[1].clientX)/2-r.left,(e.touches[0].clientY+e.touches[1].clientY)/2-r.top];};
+  st.addEventListener('touchstart',e=>{if(e.touches.length===2){pinch={d:dist(e.touches),z:LIBV.zoom,a:mid(e)};LIBV.live=LIBV.zoom;e.preventDefault();}},{passive:false});
   st.addEventListener('touchmove',e=>{
     if(pinch&&e.touches.length===2){
-      e.preventDefault();
-      LIBV.live=Math.max(0.5,Math.min(5,pinch.z*dist(e.touches)/pinch.d));
-      const box=document.getElementById('lv-pagebox');box.style.transformOrigin='center top';box.style.transform='scale('+(LIBV.live/LIBV.zoom)+')';
+      e.preventDefault();pinch.a=mid(e);
+      libLiveZoom(pinch.z*dist(e.touches)/pinch.d,pinch.a[0],pinch.a[1]);
     }
   },{passive:false});
   const endPinch=e=>{
     if(pinch&&e.touches.length<2){
-      const box=document.getElementById('lv-pagebox');box.style.transform='';
-      const z=LIBV.live;pinch=null;LIBV.live=null;
-      if(z&&Math.abs(z-LIBV.zoom)>0.02)libZoomSet(Math.round(z*100)/100);
+      const z=LIBV.live,a=pinch.a;pinch=null;LIBV.live=null;
+      libZoomSet(z?Math.round(z*100)/100:LIBV.zoom,a[0],a[1]);
     }
   };
   st.addEventListener('touchend',endPinch);st.addEventListener('touchcancel',endPinch);

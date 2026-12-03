@@ -153,10 +153,12 @@ async function upload(token, fileName, bytes, extra) {
     assert.equal((await api('library-url', { docId: 'not-a-uuid' }, U2)).status, 404);
   });
   await step('관리자는 제한된 자료도 열람', async () => assert.equal((await api('library-url', { docId: d1.id }, M)).status, 200));
-  await step('기존 그룹(g2 스토어)을 허용하면 u2도 보임', async () => {
-    await api('library-admin', { action: 'access.set', targetType: 'category', targetId: c1.id, visibility: 'restricted', subjects: [{ type: 'user', id: 'u1' }, { type: 'group', id: 'g2' }] }, A);
-    assert.equal((await api('library-tree', {}, U2)).json.docs.length, 1);
-    assert.equal((await api('library-url', { docId: d1.id }, U2)).status, 200);
+  await step('기존 그룹(group) 허용은 더 이상 지정할 수 없다 (자료실 전용 그룹/개인만)', async () => {
+    const r = await api('library-admin', { action: 'access.set', targetType: 'category', targetId: c1.id, visibility: 'restricted', subjects: [{ type: 'user', id: 'u1' }, { type: 'group', id: 'g2' }] }, A);
+    assert.ok(r.status >= 400, '상태: ' + r.status);
+    await api('library-admin', { action: 'access.set', targetType: 'category', targetId: c1.id, visibility: 'restricted', subjects: [{ type: 'user', id: 'u1' }] }, A);
+    assert.equal((await api('library-tree', {}, U2)).json.docs.length, 0);
+    assert.equal((await api('library-url', { docId: d1.id }, U2)).status, 404);
   });
   let lg;
   await step('자료실 전용 그룹: 만들고 구성원 지정 → 허용 대상으로 사용', async () => {

@@ -79,13 +79,15 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
     await page.click('.la-head:has-text("교육과정") button:has-text("🔒 공개범위")');
     await page.check('#laa-vis input[value="inherit"]'); await page.click('#modal-la-access .btn-primary'); await waitText('전체 공개(기본)');
   });
-  await step('기존 그룹(설치법인)과 자료실 그룹을 허용 대상으로 고를 수 있다', async () => {
+  await step('허용 대상은 자료실 전용 그룹/개인만 고를 수 있다 (기존 그룹 선택칸은 없다)', async () => {
     await page.click('.la-head:has-text("교육과정") button:has-text("🔒 공개범위")');
     await page.check('#laa-vis input[value="restricted"]');
-    assert.deepEqual(await page.$$eval('#laa-base label', e => e.map(x => x.textContent.trim())), ['설치법인', '스토어']);
-    await page.check('#laa-base label:has-text("설치법인") input'); await page.click('#modal-la-access .btn-primary');
+    assert.equal(await page.$$eval('#laa-base', e => e.length), 0);
+    assert.ok((await page.textContent('#laa-lib')).length > 0);
+    await page.check('#laa-users input[data-i="u1"]'); await page.click('#modal-la-access .btn-primary');
     await page.waitForFunction(() => { const h = [...document.querySelectorAll('.la-head')].find(x => x.querySelector('.nm').textContent.includes('교육과정')); return h && h.textContent.includes('지정한 사람만 (1)'); }, null, { timeout: 8000 });
-    const o = await overview(); assert.ok(o.permissions.some(p => p.subject_type === 'group' && p.group_id === 'g1'));
+    const o = await overview(); assert.ok(o.permissions.some(p => p.subject_type === 'user' && p.user_id === 'u1'));
+    assert.ok(!o.permissions.some(p => p.subject_type === 'group'));
   });
   await step('새 버전으로 교체: v2, 기존본은 "이전 버전"으로 접혀 있다가 펼치면 보인다', async () => {
     await page.click('.la-doc:has-text("입문 교재") button:has-text("새 버전")');
@@ -114,7 +116,7 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
   });
   await step('열기: 관리자는 이전 버전도 볼 수 있고 열람 기록에 남는다', async () => {
     await page.click('.la-doc.old button:has-text("열기")');
-    await page.waitForFunction(() => { const c = document.getElementById('lv-canvas'); return c && c.width > 100 && document.getElementById('lv-msg').style.display === 'none'; }, null, { timeout: 15000 });
+    await page.waitForFunction(() => { const c = document.querySelector('#lv-pagebox .lv-page canvas'); return c && c.width > 100 && document.getElementById('lv-msg').style.display === 'none'; }, null, { timeout: 15000 });
     assert.ok((await page.textContent('#lv-title')).includes('이전 버전 v1'));
     await page.click('button[aria-label="닫기"]');
     await page.click('#la-tabs button[data-t="logs"]'); await page.waitForSelector('.la-table');

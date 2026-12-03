@@ -5,7 +5,7 @@ const shim = require('./shim-postgrest'), s3 = require('./fake-s3'), srv = requi
 const BASE = 'http://127.0.0.1:54332';
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const STUB = `(function(){
- function mk(t){ const q={ select(){return q}, order(){return q}, eq(){return q}, match(){return q}, in(){return q}, gte(){return q}, limit(){return q}, insert(){return q}, update(){return q}, delete(){return q}, upsert(){return q},
+ function mk(t){ const q={ select(){return q}, order(){return q}, eq(){return q}, match(){return q}, in(){return q}, range(){return q}, gte(){return q}, limit(){return q}, insert(){return q}, update(){return q}, delete(){return q}, upsert(){return q},
   then(res,rej){ return fetch('http://127.0.0.1:54330/rest/v1/'+t+'?select=*',{headers:{apikey:'k',Authorization:'Bearer k'}}).then(r=>r.json()).then(d=>({data:Array.isArray(d)?d:[],error:null,count:0})).then(res,rej);} }; return q; }
  window.supabase={createClient:()=>({from:mk, rpc:()=>Promise.resolve({data:null,error:{message:'x'}})})};})()`;
 async function api(name, body, token) {

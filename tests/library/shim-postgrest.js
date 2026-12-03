@@ -36,10 +36,17 @@ const server = http.createServer(async (req, res) => {
   const send = (st, obj, headers = {}) => { res.writeHead(st, Object.assign({ 'Content-Type': 'application/json' }, CORS, headers)); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
   try {
     if (!req.headers.apikey || !/^Bearer /.test(req.headers.authorization || '')) return send(401, { message: 'no key' });
+    let result;
+    const rp = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(u.pathname);      // 데이터베이스 함수 호출 (로그인 등)
+    if (rp && req.method === 'POST') {
+      const args = JSON.parse(bodyText || '{}'), keys = Object.keys(args);
+      result = await pool.query('select ' + ident(rp[1]) + '(' + keys.map((k, i) => ident(k) + ' => $' + (i + 1) + (typeof args[k] === 'object' && args[k] !== null ? '::jsonb' : '')).join(',') + ') as r', keys.map(k => typeof args[k] === 'object' && args[k] !== null ? JSON.stringify(args[k]) : args[k]));
+      return send(200, result.rows[0].r);
+    }
     const m = /^\/rest\/v1\/([a-z_]+)$/.exec(u.pathname);
     if (!m) return send(404, { message: 'not found' });
     const table = ident(m[1]); const prefer = req.headers.prefer || '';
-    const params = []; let sql, result;
+    const params = [];
     if (req.method === 'GET') {
       const sel = u.searchParams.get('select') || '*';
       const cols = sel === '*' ? '*' : sel.split(',').map(ident).join(',');

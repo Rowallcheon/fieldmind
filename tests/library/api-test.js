@@ -92,6 +92,24 @@ async function upload(token, fileName, bytes, extra) {
     assert.equal(r.status, 200, JSON.stringify(r.json));
     d1 = r.json.doc; assert.equal(Number(d1.file_size), PDF.length); assert.equal(d1.file_type, 'pdf'); assert.equal(d1.uploader, 'admin');
   });
+  await step('영상(mp4/webm/mov): 500MB 이하만, 종류는 video, 열람 주소는 30분(PDF는 60초)', async () => {
+    const big = await api('library-upload-url', { fileName: 'a.mp4', size: 501 * 1024 * 1024 }, A);
+    assert.equal(big.status, 413); assert.ok(big.json.error.includes('720p'));
+    for (const [n, mime] of [['a.mp4', 'video/mp4'], ['a.webm', 'video/webm'], ['a.mov', 'video/quicktime']]) {
+      const u = await api('library-upload-url', { fileName: n, size: 1000 }, A);
+      assert.equal(u.status, 200, n); assert.equal(u.json.fileType, 'video'); assert.equal(u.json.contentType, mime); assert.equal(u.json.maxBytes, 500 * 1024 * 1024);
+    }
+    assert.equal((await api('library-upload-url', { fileName: 'b.pdf', size: 101 * 1024 * 1024 }, A)).status, 413, 'PDF 한도는 그대로 100MB');
+    const r = await upload(A, '교육 영상.webm', Buffer.from('fake video bytes'), { categoryId: c3.id });
+    assert.equal(r.status, 200, JSON.stringify(r.json)); assert.equal(r.json.doc.file_type, 'video');
+    const v = await api('library-url', { docId: r.json.doc.id }, A);
+    assert.equal(v.status, 200); assert.equal(v.json.fileType, 'video'); assert.equal(v.json.expiresIn, 1800);
+    const pp = await upload(A, '짧은 안내.pdf', PDF, { categoryId: c3.id });                     // 기존 자료의 열람 기록 횟수에 영향을 주지 않도록 별도 PDF 사용
+    const p = await api('library-url', { docId: pp.json.doc.id }, A); assert.equal(p.json.expiresIn, 60);
+    await api('library-admin', { action: 'doc.delete', id: pp.json.doc.id }, A);
+    assert.equal((await api('library-admin', { action: 'doc.register', r2Key: 'library/2026/00000000-0000-4000-8000-000000000000.exe', title: 'x', categoryId: c3.id }, A)).status, 400);
+    await api('library-admin', { action: 'doc.delete', id: r.json.doc.id }, A);
+  });
   await step('업로드하지 않은 키/형식이 다른 키/남의 키는 등록 거부', async () => {
     const u = await api('library-upload-url', { fileName: 'x.pdf', size: 5 }, A);
     const noUp = await api('library-admin', { action: 'doc.register', r2Key: u.json.r2Key, title: 'x', categoryId: c3.id }, A);

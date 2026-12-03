@@ -25,7 +25,14 @@ const server = http.createServer(async (req, res) => {
   const obj = store.get(key);
   if (req.method === 'DELETE') { store.delete(key); res.writeHead(204, CORS); return res.end(); }
   if (!obj) return fail(404, 'NoSuchKey');
-  res.writeHead(200, Object.assign({ 'Content-Length': obj.body.length, 'Content-Type': obj.type }, CORS));
+  const rg = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');      // 영상 재생·되감기용 부분 요청
+  if (rg && req.method === 'GET') {
+    const total = obj.body.length, a = rg[1] === '' ? Math.max(0, total - Number(rg[2])) : Number(rg[1]), b = rg[1] === '' || rg[2] === '' ? total - 1 : Math.min(Number(rg[2]), total - 1);
+    if (a > b || a >= total) { res.writeHead(416, Object.assign({ 'Content-Range': 'bytes */' + total }, CORS)); return res.end(); }
+    res.writeHead(206, Object.assign({ 'Content-Length': b - a + 1, 'Content-Range': 'bytes ' + a + '-' + b + '/' + total, 'Accept-Ranges': 'bytes', 'Content-Type': obj.type }, CORS));
+    return res.end(obj.body.subarray(a, b + 1));
+  }
+  res.writeHead(200, Object.assign({ 'Content-Length': obj.body.length, 'Content-Type': obj.type, 'Accept-Ranges': 'bytes' }, CORS));
   res.end(req.method === 'HEAD' ? undefined : obj.body);
 });
 module.exports = { listen: port => new Promise(r => server.listen(port, '127.0.0.1', r)), close: () => new Promise(r => server.close(r)), store, setClock: f => { clock = f; } };

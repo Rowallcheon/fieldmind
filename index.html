@@ -622,6 +622,11 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
 .lv-pages{display:flex;flex-direction:column;align-items:center;width:max-content;min-width:100%;}
 .lv-page{position:relative;flex:none;margin:0 0 10px;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.5);overflow:hidden;}
 .lv-page canvas{display:block;pointer-events:none;-webkit-user-drag:none;}
+.lv-video{display:flex;align-items:center;justify-content:center;min-height:100%;}
+.lv-vbox{position:relative;width:min(100%,1100px);background:#000;border-radius:6px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,.5);}
+.lv-vbox video{display:block;width:100%;max-height:calc(100vh - 130px);background:#000;}
+.lv-wmbox{position:absolute;inset:0;pointer-events:none;overflow:hidden;}
+.lv-wmbox span{position:absolute;color:rgba(255,255,255,.3);text-shadow:0 0 3px rgba(0,0,0,.55);font-size:13px;font-weight:700;white-space:nowrap;transition:left 1.2s,top 1.2s;}
 .lv-msg{position:absolute;left:0;right:0;top:40%;text-align:center;color:#cfd6dd;font-size:14px;padding:0 24px;line-height:1.7;}
 @media print{
   html.lib-open body > *{display:none !important;}
@@ -826,9 +831,9 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
     <button type="button" onclick="libCloseViewer()" aria-label="닫기">✕ 닫기</button>
     <div class="lv-title" id="lv-title"></div>
     <div class="lv-grp" id="lv-pager"><button type="button" id="lv-prev" onclick="libPage(-1)" aria-label="이전 페이지">‹</button><span id="lv-pageno">1 / 1</span><button type="button" id="lv-next" onclick="libPage(1)" aria-label="다음 페이지">›</button></div>
-    <div class="lv-grp"><button type="button" onclick="libZoomBy(-0.25)" aria-label="축소">－</button><span id="lv-zoom">100%</span><button type="button" onclick="libZoomBy(0.25)" aria-label="확대">＋</button></div>
+    <div class="lv-grp" id="lv-zoomgrp"><button type="button" onclick="libZoomBy(-0.25)" aria-label="축소">－</button><span id="lv-zoom">100%</span><button type="button" onclick="libZoomBy(0.25)" aria-label="확대">＋</button></div>
   </div>
-  <div class="lv-stage" id="lv-stage" tabindex="-1"><div class="lv-pages" id="lv-pagebox" style="display:none"></div><div class="lv-msg" id="lv-msg"></div></div>
+  <div class="lv-stage" id="lv-stage" tabindex="-1"><div class="lv-pages" id="lv-pagebox" style="display:none"></div><div class="lv-video" id="lv-video" style="display:none"><div class="lv-vbox"><video id="lv-vplayer" controls controlsList="nodownload nofullscreen noremoteplayback" disablePictureInPicture disableRemotePlayback playsinline preload="metadata"></video><div class="lv-wmbox" id="lv-wmbox" aria-hidden="true"></div></div></div><div class="lv-msg" id="lv-msg"></div></div>
 </div>
 
 <div id="screen-admin" class="screen">
@@ -1344,7 +1349,7 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
 </div></div>
 <div class="modal-overlay" id="modal-la-upload"><div class="modal" style="max-width:480px;">
   <div class="modal-title" id="lau-title">자료 올리기</div>
-  <div class="form-group"><label class="form-label">파일 (PDF, PNG, JPG, WEBP, GIF · 100MB 이하)</label><input class="form-input" id="lau-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,image/gif,.pdf" onchange="laUploadPicked()"></div>
+  <div class="form-group"><label class="form-label">파일 (PDF·이미지 100MB 이하 / 영상 MP4·WEBM·MOV 500MB 이하)</label><input class="form-input" id="lau-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,image/gif,.pdf,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" onchange="laUploadPicked()"></div>
   <div class="form-group"><label class="form-label">제목</label><input class="form-input" id="lau-name" maxlength="200" autocomplete="off"></div>
   <div class="form-group" id="lau-cat-wrap"><label class="form-label">분류 위치</label><select class="form-input" id="lau-cat"></select></div>
   <div class="form-group" id="lau-vis-wrap"><label class="form-label">공개 범위</label>
@@ -6218,10 +6223,12 @@ function libDraw(){
   if(!subs.length&&!docs.length)h+='<div class="lib-empty">'+(cur?'이 분류에는 열람할 수 있는 자료가 없습니다.':'열람할 수 있는 자료가 아직 없습니다.<br>관리자가 자료를 등록하면 여기에 표시됩니다.')+'</div>';
   body.innerHTML=h;
 }
+const LIB_TYPE={pdf:['📄','PDF'],image:['🖼️','이미지'],video:['🎬','영상']};
+function libTypeOf(t){return LIB_TYPE[t]||LIB_TYPE.image;}
 function libDocRow(d,showPath){
   const path=showPath?libPathOf(d.categoryId).map(c=>libEsc(c.name)).join(' › '):'';
-  const meta=(d.fileType==='pdf'?'PDF':'이미지')+' · '+libDate(d.createdAt);
-  return '<button type="button" class="lib-row" onclick="libOpenById(\''+d.id+'\')"><span class="ic">'+(d.fileType==='pdf'?'📄':'🖼️')+'</span><span class="tx"><div class="tt">'+libEsc(d.title)+(d.version>1?'<span class="lib-vbadge">v'+d.version+'</span>':'')+'</div><div class="mt">'+(path?path+' · ':'')+meta+'</div></span><span class="go">›</span></button>';
+  const meta=libTypeOf(d.fileType)[1]+' · '+libDate(d.createdAt);
+  return '<button type="button" class="lib-row" onclick="libOpenById(\''+d.id+'\')"><span class="ic">'+libTypeOf(d.fileType)[0]+'</span><span class="tx"><div class="tt">'+libEsc(d.title)+(d.version>1?'<span class="lib-vbadge">v'+d.version+'</span>':'')+'</div><div class="mt">'+(path?path+' · ':'')+meta+'</div></span><span class="go">›</span></button>';
 }
 function libDrawSearch(body,crumb){
   const q=libQuery.trim().toLowerCase();
@@ -6235,7 +6242,7 @@ function libGo(i){libPath=i<0?[]:libPath.slice(0,i+1);libDraw();document.querySe
 function libOpenById(id){const d=libData&&libData.docs.find(x=>x.id===id);if(d)libOpenDoc(d.id,d.title,d.fileType);}
 
 /* ── 뷰어 ── */
-const LIBV={open:false,run:0,kind:null,pdf:null,bitmap:null,page:1,pages:1,zoom:1,live:null,items:[],io:null,pumping:false};
+const LIBV={open:false,run:0,kind:null,pdf:null,bitmap:null,page:1,pages:1,zoom:1,live:null,items:[],io:null,pumping:false,video:null,wmTimer:null};
 const LIB_PDFJS='3.11.174';
 const LIB_MAX_PIXELS=16000000; // 아이폰 캔버스 메모리 한도를 넘지 않도록 상한
 
@@ -6256,9 +6263,10 @@ async function libOpenDoc(id,title,fileType){
   const run=++LIBV.run;LIBV.open=true;LIBV.zoom=1;LIBV.page=1;LIBV.pages=1;LIBV.kind=fileType;LIBV.items=[];
   libV('lib-viewer').hidden=false;document.documentElement.classList.add('lib-open');document.body.style.overflow='hidden';
   libV('lv-title').textContent=title||'';libV('lv-pagebox').style.display='none';libViewerMsg('불러오는 중...');
-  libV('lv-pager').style.display=fileType==='pdf'?'':'none';libUpdateBar();
+  libV('lv-pager').style.display=fileType==='pdf'?'':'none';libV('lv-zoomgrp').style.display=fileType==='video'?'none':'';libUpdateBar();
   try{
     const r=await libApi('library-url',{docId:id});
+    if(r.fileType==='video'){libPlayVideo(r,run,id);return;}   // 영상은 메모리로 받지 않고 재생기가 조금씩 받는다
     let res;
     try{res=await fetch(r.url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});}
     catch(e){throw new Error('파일을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');}
@@ -6291,6 +6299,29 @@ async function libOpenDoc(id,title,fileType){
     libViewerMsg(e.status===401?'인증이 만료되었습니다. 다시 로그인해 주세요.':(e.message||'자료를 열 수 없습니다.'));
   }
 }
+/* 영상: 브라우저 재생기(다운로드·화면 속 화면·전체 화면 버튼 없음) + 열람자 이름 겹쳐 표시 + 임시 주소 만료 시 이어서 재생 */
+function libPlayVideo(r,run,id){
+  const wrap=libV('lv-video'),v=libV('lv-vplayer'),box=libV('lv-wmbox');
+  const st=LIBV.video={id:id,run:run,retries:0,loaded:false,t:0};
+  const me=currentUser?(currentUser.name+' ('+currentUser.id+')'):'';
+  box.innerHTML=[0,1,2].map(()=>'<span></span>').join('');
+  box.querySelectorAll('span').forEach(x=>{x.textContent=me;});
+  libMoveWm();clearInterval(LIBV.wmTimer);LIBV.wmTimer=setInterval(libMoveWm,12000);
+  v.onloadedmetadata=()=>{st.loaded=true;libViewerMsg('');};
+  v.ontimeupdate=()=>{if(v.currentTime>0)st.t=v.currentTime;};     // 주소가 바뀌면 브라우저가 위치를 0으로 되돌리므로 마지막 위치를 따로 기억
+  v.onerror=async()=>{
+    if(!LIBV.open||LIBV.run!==run)return;
+    if(!st.loaded||st.retries>=3){libViewerMsg('영상을 재생할 수 없습니다. 이 기기에서 지원하지 않는 형식이거나 네트워크 문제일 수 있습니다.');return;}
+    st.retries++;const t=Math.max(v.currentTime,st.t),was=!v.paused;      // 임시 주소가 만료됐을 수 있으니 새로 받아 보던 자리부터 이어서
+    try{
+      const n=await libApi('library-url',{docId:id});
+      if(!LIBV.open||LIBV.run!==run)return;
+      v.src=n.url;v.addEventListener('loadedmetadata',()=>{try{v.currentTime=t;}catch(e){}if(was)v.play().catch(()=>{});},{once:true});
+    }catch(e){libViewerMsg(e.status===401?'인증이 만료되었습니다. 다시 로그인해 주세요.':'영상을 다시 불러오지 못했습니다.');}
+  };
+  v.src=r.url;wrap.style.display='flex';libViewerMsg('');
+}
+function libMoveWm(){document.querySelectorAll('#lv-wmbox span').forEach((x,i)=>{x.style.left=(4+Math.random()*52)+'%';x.style.top=(6+i*22+Math.random()*14)+'%';});}
 async function libImageBitmap(buf){
   const blob=new Blob([buf]);
   if(window.createImageBitmap)return createImageBitmap(blob);
@@ -6404,6 +6435,10 @@ function libCloseViewer(){
   if(LIBV.io){LIBV.io.disconnect();LIBV.io=null;}
   for(const it of LIBV.items)libRelease(it);
   LIBV.items=[];
+  clearInterval(LIBV.wmTimer);LIBV.video=null;
+  const vp=libV('lv-vplayer');if(vp){try{vp.pause();}catch(e){}vp.onerror=null;vp.onloadedmetadata=null;vp.ontimeupdate=null;vp.removeAttribute('src');try{vp.load();}catch(e){}}   // 받는 중이던 영상도 중단
+  const vw=libV('lv-video');if(vw)vw.style.display='none';
+  const wb=libV('lv-wmbox');if(wb)wb.innerHTML='';
   const box=libV('lv-pagebox');if(box){box.textContent='';box.style.transform='';}
   if(LIBV.pdf){try{LIBV.pdf.destroy();}catch(e){}LIBV.pdf=null;}
   if(LIBV.bitmap){if(LIBV.bitmap.close)LIBV.bitmap.close();LIBV.bitmap=null;}
@@ -6418,6 +6453,7 @@ function libCloseViewer(){
     const k=(e.key||'').toLowerCase();
     if((e.ctrlKey||e.metaKey)&&(k==='s'||k==='p')){e.preventDefault();e.stopPropagation();showToast('이 자료는 저장하거나 인쇄할 수 없습니다.','error');return;}
     if(k==='escape')libCloseViewer();
+    else if(LIBV.kind==='video')return;                       // 영상: 방향키·스페이스는 재생기에 맡긴다
     else if(k==='arrowright'||k==='pagedown'){e.preventDefault();libPage(1);}
     else if(k==='arrowleft'||k==='pageup'){e.preventDefault();libPage(-1);}
     else if(k==='+'||k==='=')libZoomBy(0.25);
@@ -6430,7 +6466,7 @@ function libCloseViewer(){
   /* 컴퓨터: Ctrl + 마우스 휠(노트북 터치패드의 두 손가락 벌리기 포함)로 확대/축소. 그냥 휠은 아래로 스크롤 */
   let wt=null;
   v.addEventListener('wheel',e=>{
-    if(!LIBV.open)return;
+    if(!LIBV.open||LIBV.kind==='video')return;
     if(!(e.ctrlKey||e.metaKey))return;
     e.preventDefault();
     const r=st.getBoundingClientRect(),ax=e.clientX-r.left,ay=e.clientY-r.top;
@@ -6443,7 +6479,7 @@ function libCloseViewer(){
   const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
   let pinch=null;
   const mid=e=>{const r=st.getBoundingClientRect();return [(e.touches[0].clientX+e.touches[1].clientX)/2-r.left,(e.touches[0].clientY+e.touches[1].clientY)/2-r.top];};
-  st.addEventListener('touchstart',e=>{if(e.touches.length===2){pinch={d:dist(e.touches),z:LIBV.zoom,a:mid(e)};LIBV.live=LIBV.zoom;e.preventDefault();}},{passive:false});
+  st.addEventListener('touchstart',e=>{if(e.touches.length===2&&LIBV.kind!=='video'){pinch={d:dist(e.touches),z:LIBV.zoom,a:mid(e)};LIBV.live=LIBV.zoom;e.preventDefault();}},{passive:false});
   st.addEventListener('touchmove',e=>{
     if(pinch&&e.touches.length===2){
       e.preventDefault();pinch.a=mid(e);
@@ -6541,8 +6577,8 @@ function laDrawTree(){
 }
 function laDocRow(d,old){
   const olds=old?[]:laOldChain(d);
-  let h='<div class="la-doc'+(old?' old':'')+'"><div class="tx"><div class="tt">'+(d.file_type==='pdf'?'📄 ':'🖼️ ')+libEsc(d.title)+'<span class="lib-vbadge">v'+d.version+'</span>'+(old?'<span class="la-vis">이전 버전</span>':laVis(d,'doc'))+'</div>'
-    +'<div class="mt">'+(d.file_type==='pdf'?'PDF':'이미지')+' · '+libBytes(d.file_size)+' · '+libDate(d.created_at)+(d.uploader?' · '+libEsc(d.uploader):'')+'</div></div><div class="la-acts">'
+  let h='<div class="la-doc'+(old?' old':'')+'"><div class="tx"><div class="tt">'+libTypeOf(d.file_type)[0]+' '+libEsc(d.title)+'<span class="lib-vbadge">v'+d.version+'</span>'+(old?'<span class="la-vis">이전 버전</span>':laVis(d,'doc'))+'</div>'
+    +'<div class="mt">'+libTypeOf(d.file_type)[1]+' · '+libBytes(d.file_size)+' · '+libDate(d.created_at)+(d.uploader?' · '+libEsc(d.uploader):'')+'</div></div><div class="la-acts">'
     +'<button type="button" class="btn btn-ghost" onclick="laDocOpen(\''+d.id+'\')">열기</button>';
   if(!old)h+='<button type="button" class="btn btn-ghost" onclick="laAccess(\'doc\',\''+d.id+'\')">🔒 공개범위</button><button type="button" class="btn btn-ghost" onclick="laDocRename(\''+d.id+'\')">제목</button><button type="button" class="btn btn-ghost" onclick="laDocMove(\''+d.id+'\')">이동</button><button type="button" class="btn btn-ghost" onclick="laUploadOpen(null,\''+d.id+'\')">🔄 새 버전</button>'+(olds.length?'<button type="button" class="btn btn-ghost" onclick="laToggleVers(\''+d.id+'\')">이전 버전 '+olds.length+'개 '+(LA.vers.has(d.id)?'▴':'▾')+'</button>':'');
   h+='<button type="button" class="btn btn-danger" onclick="laDocDel(\''+d.id+'\')">삭제</button></div></div>';
@@ -6638,7 +6674,9 @@ async function laUploadStart(){
   const f=document.getElementById('lau-file').files[0],title=document.getElementById('lau-name').value.trim(),rep=LA.up&&LA.up.replace;
   if(!f){showToast('파일을 선택해 주세요.','error');return;}
   if(!title){showToast('제목을 입력해 주세요.','error');return;}
-  if(f.size>100*1024*1024){showToast('파일은 100MB 이하만 올릴 수 있습니다.','error');return;}
+  const isVid=/\.(mp4|webm|mov)$/i.test(f.name);
+  if(isVid&&f.size>500*1024*1024){showToast('영상은 500MB 이하만 올릴 수 있습니다. 720p·H.264 정도로 줄여서 올려 주세요. ('+Math.round(f.size/1048576)+'MB)','error');return;}
+  if(!isVid&&f.size>100*1024*1024){showToast('파일은 100MB 이하만 올릴 수 있습니다.','error');return;}
   const ok=document.getElementById('lau-ok'),cancel=document.getElementById('lau-cancel'),prog=document.getElementById('lau-prog'),bar=document.getElementById('lau-bar');
   ok.disabled=true;cancel.disabled=true;prog.style.display='block';bar.style.width='2%';
   try{

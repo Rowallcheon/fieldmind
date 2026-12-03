@@ -2,11 +2,11 @@
 // POST /api/library-admin  { action, ... }  — 관리자 전용 자료실 관리
 // 분류/자료/그룹/권한/열람 기록. 자료실 테이블은 브라우저에서 직접 접근할 수 없어 모든 관리가 이 함수를 거칩니다.
 const { handler, HttpError } = require('./_lib/http');
-const { MAX_BYTES } = require('./library-upload-url');
+const { EXT, maxBytesOf } = require('./library-upload-url');
 
 const VIS = ['inherit', 'all', 'restricted'];
 const R2_FREE_BYTES = 10 * 1024 * 1024 * 1024; // R2 무료 저장공간 10GB
-const KEY_RE = /^library\/\d{4}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(pdf|png|jpe?g|webp|gif)$/i;
+const KEY_RE = /^library\/\d{4}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(pdf|png|jpe?g|webp|gif|mp4|webm|mov)$/i;
 const isUuid = s => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
 function str(v, max, label, optional) {
@@ -123,11 +123,11 @@ const actions = {
   async 'doc.register'({ db, r2, body, user }) {
     const r2Key = typeof body.r2Key === 'string' ? body.r2Key : '';
     if (!KEY_RE.test(r2Key)) throw new HttpError(400, '업로드된 파일 정보가 올바르지 않습니다.');
-    const fileType = /\.pdf$/i.test(r2Key) ? 'pdf' : 'image';
+    const fileType = EXT[r2Key.split('.').pop().toLowerCase()] || 'image';
 
     const head = await r2.head(r2Key);
     if (!head.exists) throw new HttpError(400, '파일이 아직 업로드되지 않았거나 만료되었습니다. 다시 올려 주세요.');
-    if (head.size > MAX_BYTES) { await r2.remove(r2Key); throw new HttpError(413, '파일이 너무 큽니다.'); }
+    if (head.size > maxBytesOf(fileType)) { await r2.remove(r2Key); throw new HttpError(413, '파일이 너무 큽니다.'); }
 
     let old = null;
     if (body.replaceDocId) {

@@ -40,6 +40,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
     if (u.startsWith(BASE) || u.startsWith('data:') || u.startsWith('blob:')) return r.continue(); return r.abort(); });
   await page.goto(BASE + '/'); await page.waitForTimeout(1200);
 
+  await page.fill('#login-id', 'admin'); await page.fill('#login-pw', '1234'); await page.click('.login-btn');   // 관리자가 로그인하면 전체 회원·그룹을 읽는다
+  await page.waitForSelector('#screen-admin.active', { timeout: 8000 });
   console.log('[1000줄이 넘는 회원 읽기]');
   const n = await page.evaluate(() => ({ users: users.length, gm: groups.find(g => g.id === 'g2').memberIds.length }));
   ok(n.users === 2301, '회원 2301명(1000줄 제한을 넘어도)이 전부 읽힌다: ' + n.users);
@@ -47,8 +49,6 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   const rd = await page.evaluate(() => window.__reads.filter(x => x.t === 'users').map(x => x.r.join('-') + '/' + x.ord.join(',')));
   ok(rd.length === 3 && rd[0] === '0-999/id', '회원은 1000줄씩 정렬 기준(id)으로 3번에 나눠 읽는다: ' + rd.join(' | '));
 
-  await page.fill('#login-id', 'admin'); await page.fill('#login-pw', '1234'); await page.click('.login-btn');
-  await page.waitForSelector('#screen-admin.active', { timeout: 8000 });
   await page.evaluate(() => { showPanel('users'); switchUtab('csv'); });
   const up = async (name, buf) => { await page.setInputFiles('#csv-file-input', { name, mimeType: 'text/csv', buffer: buf }); await page.waitForSelector('#csv-preview', { state: 'visible', timeout: 8000 }); await page.waitForTimeout(100); };
   const submit = async () => { await page.evaluate(() => window.__writes.length = 0); await page.click('#csv-submit-btn'); await page.waitForSelector('#csv-result', { state: 'visible', timeout: 15000 }); };

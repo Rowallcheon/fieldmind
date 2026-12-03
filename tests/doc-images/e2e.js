@@ -67,10 +67,10 @@ const FIXTURE = {
   products: [{ id: 'p1', name: '사무행정', icon: '🗂️', sort_order: 1 }],
   models: [{ id: 'm1', product_id: 'p1', name: '그룹웨어', sort_order: 1 }],
   documents: [], app_settings: [{ key: 'gemini_api_key', value: 'AIzaFAKEFAKEFAKE' }],
-  notices: [], inquiries: [], chat_logs: [], groups: [], group_members: [], group_products: [], user_chat_logs: []
+  notices: [], inquiries: [], chat_logs: [], groups: [{ id: 'g1', name: '행정팀' }], group_members: [{ group_id: 'g1', user_id: 'u1' }], group_products: [{ group_id: 'g1', product_id: 'p1' }], user_chat_logs: []
 };
 const STUB = `(function(){
- const FX=${JSON.stringify(FIXTURE)}; window.__writes=[];
+ const FX=${JSON.stringify(FIXTURE)}; window.__FX=FX; window.__writes=[];
  function mk(t){ const q={}; ['select','order','eq','match','in','gte','limit','neq','is','range'].forEach(k=>q[k]=()=>q);
   ['insert','update','delete','upsert'].forEach(k=>q[k]=(...a)=>{ window.__writes.push({t,k,a}); return Promise.resolve({data:null,error:null}); });
   q.then=(res,rej)=>Promise.resolve({data:(FX[t]||[]).slice(),error:null,count:0}).then(res,rej); return q; }
@@ -303,6 +303,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   console.log('[사용자: 챗봇 답변]');
   const name = up[0].name;
   // 저장된 문서가 챗봇 컨텍스트에 있도록 데이터에 반영(저장 시 이미 화면 데이터에 push 됨)
+  // 관리자가 저장한 문서가 (실제 서버처럼) DB에도 남아 있어야 사용자가 로그인할 때 읽힌다
+  await page.evaluate(() => { __FX.documents.length = 0; products.forEach(p => p.models.forEach(m => m.docs.forEach(d => __FX.documents.push({ id: d.id, model_id: m.id, title: d.title, cat: d.cat, content: d.content, enabled: true, created_at: d.ts })))); });
   await page.evaluate(() => { closeModal('modal-doc-input'); doLogout(); }); await page.waitForTimeout(300);
   await page.fill('#login-id', 'u1'); await page.fill('#login-pw', '1234'); await page.click('.login-btn');
   await page.waitForSelector('#screen-chat.active', { timeout: 8000 });

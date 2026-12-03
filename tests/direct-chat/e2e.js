@@ -1,5 +1,6 @@
 // 바로 채팅(그룹 설정) 브라우저 시험 (가짜 DB/Gemini). 실행: node tests/direct-chat/e2e.js
 const http = require('http'), fs = require('fs'), path = require('path');
+const authStub = require('../_helpers/auth-stub'), AUTH_STATE = { calls: [] };
 let chromium; try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
 const PORT = 54343, BASE = 'http://127.0.0.1:' + PORT, INDEX = path.join(__dirname, '..', '..', 'index.html');
 const srv = http.createServer((req, res) => { if (req.url.split('?')[0] === '/') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.end(fs.readFileSync(INDEX)); } res.statusCode = 404; res.end(); });
@@ -39,7 +40,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
     const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|\{message: fail\}/.test(m.text())) errs.push('console: ' + m.text()); });
     page.three = !!(o && o.three); page.reqs = []; page.route_reply = () => '{"action":"unknown"}'; page.answer = '답변입니다. [[참조: 1]]';
     await page.route('**/*', r => { const u = r.request().url();
-      if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
+      if (authStub.match(u)) return authStub.handle(r, FIXTURE, AUTH_STATE); if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
       if (u.includes('generativelanguage.googleapis.com')) {
         const req = JSON.parse(r.request().postData()); const sys = req.system_instruction.parts[0].text; const isRoute = sys.includes('문서 검색 도우미');
         page.reqs.push({ isRoute, sys, req });

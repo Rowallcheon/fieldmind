@@ -6,16 +6,15 @@ const { createAccess } = require('./_lib/access');
 
 async function loadAccess(db, user) {
   const admin = user.role === 'admin';
-  const [categories, docs, permissions, gm, lgm] = await Promise.all([
+  const [categories, docs, permissions, lgm] = await Promise.all([
     db.selectAll('library_categories', { select: 'id,name,parent_id,level,sort_order,visibility,description', order: 'id' }),
     db.selectAll('library_docs', { select: 'id,title,category_id,file_type,file_size,version,is_latest,visibility,previous_doc_id,created_at', order: 'id' }),
     admin ? Promise.resolve([]) : db.selectAll('library_permissions', { select: 'id,target_type,category_id,doc_id,subject_type,group_id,library_group_id,user_id', order: 'id' }),
-    admin ? Promise.resolve([]) : db.select('group_members', { select: 'group_id', filters: [['user_id', 'eq', user.id]] }),
     admin ? Promise.resolve([]) : db.select('library_group_members', { select: 'group_id', filters: [['user_id', 'eq', user.id]] }),
   ]);
   const access = createAccess({
     categories, docs, permissions, user,
-    groupIds: gm.map(r => r.group_id), libGroupIds: lgm.map(r => r.group_id),
+    libGroupIds: lgm.map(r => r.group_id),
   });
   return { access, categories, docs, permissions };
 }

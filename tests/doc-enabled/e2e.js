@@ -1,6 +1,7 @@
 // 문서 사용 켜기/끄기(눈 아이콘) + 사용자 화면 모델 목록에서 문서 건수 제거 브라우저 시험 (가짜 DB/Gemini)
 // 실행: node tests/doc-enabled/e2e.js   (Playwright + Chromium 필요)
 const http = require('http'), fs = require('fs'), path = require('path');
+const authStub = require('../_helpers/auth-stub'), AUTH_STATE = { calls: [] };
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 let chromium; try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
 const PORT = 54342, BASE = 'http://127.0.0.1:' + PORT, INDEX = path.join(__dirname, '..', '..', 'index.html');
@@ -35,7 +36,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
     const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|\{message: fail\}/.test(m.text())) errs.push('console: ' + m.text()); });
     page.gem = { req: null, reply: '' };
     await page.route('**/*', r => { const u = r.request().url();
-      if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
+      if (authStub.match(u)) return authStub.handle(r, FIXTURE, AUTH_STATE); if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
       if (u.includes('generativelanguage.googleapis.com')) { page.gem.req = JSON.parse(r.request().postData()); return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: page.gem.reply }] } }] }) }); }
       if (u.startsWith(BASE) || u.startsWith('data:') || u.startsWith('blob:')) return r.continue(); return r.abort(); });
     page.errs = errs; return page;

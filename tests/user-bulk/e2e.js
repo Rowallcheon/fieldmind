@@ -1,6 +1,7 @@
 // 회원 일괄 등록(CSV/엑셀) · 그룹 배정 · 1000건 넘는 회원 읽기 브라우저 시험 (가짜 DB/Gemini)
 // 실행: node tests/user-bulk/e2e.js   (Playwright + Chromium 필요. 엑셀 시험은 tests/doc-images/vendor/xlsx.full.min.js 가 있을 때만)
 const http = require('http'), fs = require('fs'), path = require('path');
+const authStub = require('../_helpers/auth-stub'), AUTH_STATE = { calls: [] };
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 let chromium; try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
 const PORT = 54343, BASE = 'http://127.0.0.1:' + PORT, INDEX = path.join(__dirname, '..', '..', 'index.html');
@@ -18,12 +19,13 @@ const FIXTURE = {
 };
 const STUB = `(function(){
  const FX=${JSON.stringify(FIXTURE)}; window.__writes=[]; window.__reads=[]; window.__failTable=null;
- function mk(t){ const q={}; let r=null, ord=[];
-  ['select','eq','neq','in','gte','limit','is'].forEach(k=>q[k]=()=>q);
+ function mk(t){ const q={}; let r=null, ord=[], sel='*';
+  ['eq','neq','in','gte','limit','is'].forEach(k=>q[k]=()=>q); q.select=c=>{sel=c||'*';return q;};
   q.order=c=>{ord.push(c);return q;}; q.range=(a,b)=>{r=[a,b];return q;};
   q.insert=a=>{ window.__writes.push({t,k:'insert',a}); if(window.__failTable===t&&Array.isArray(a)&&a.length>1) return Promise.resolve({error:{message:'batch fail'}}); return Promise.resolve({error:null}); };
   q.upsert=a=>Promise.resolve({error:null}); q.update=a=>({match:m=>Promise.resolve({error:null})}); q.delete=()=>({match:m=>Promise.resolve({error:null}),in:m=>Promise.resolve({error:null}),eq:()=>({eq:()=>Promise.resolve({error:null})})});
   q.then=(res,rej)=>{ let d=(FX[t]||[]).slice(); if(r){ window.__reads.push({t,r,ord}); d=d.slice(r[0],r[1]+1); } else { d=d.slice(0,1000); }   // 서버 제한: 범위를 안 주면 1000줄까지만
+    if(sel!=='*'){ const cols=sel.split(',').map(x=>x.trim()); d=d.map(row=>{const o={}; cols.forEach(c=>{ if(c in row) o[c]=row[c]; }); return o;}); }   // 요청한 열만 돌려준다 (실제 서버처럼)
     return Promise.resolve({data:d,error:null,count:0}).then(res,rej); }; return q; }
  window.supabase={createClient:()=>({from:mk, rpc:()=>Promise.resolve({data:null,error:{message:'x'}}), storage:{from:()=>({})}})};
 })()`;
@@ -35,7 +37,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   const page = await (await browser.newContext({ viewport: { width: 1200, height: 1400 } })).newPage();
   const errs = []; page.on('pageerror', e => errs.push(e.message));
   await page.route('**/*', r => { const u = r.request().url();
-    if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
+    if (authStub.match(u)) return authStub.handle(r, FIXTURE, AUTH_STATE); if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
     if (HAVE_XLSX && u.includes('/xlsx/0.18.5/xlsx.full.min.js')) return r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(XLSX_PATH) });
     if (u.startsWith(BASE) || u.startsWith('data:') || u.startsWith('blob:')) return r.continue(); return r.abort(); });
   await page.goto(BASE + '/'); await page.waitForTimeout(1200);
@@ -51,7 +53,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
 
   await page.evaluate(() => { showPanel('users'); switchUtab('csv'); });
   const up = async (name, buf) => { await page.setInputFiles('#csv-file-input', { name, mimeType: 'text/csv', buffer: buf }); await page.waitForSelector('#csv-preview', { state: 'visible', timeout: 8000 }); await page.waitForTimeout(100); };
-  const submit = async () => { await page.evaluate(() => window.__writes.length = 0); await page.click('#csv-submit-btn'); await page.waitForSelector('#csv-result', { state: 'visible', timeout: 15000 }); };
+  const submit = async () => { await page.evaluate(() => window.__writes.length = 0); AUTH_STATE.calls.length = 0; await page.click('#csv-submit-btn'); await page.waitForSelector('#csv-result', { state: 'visible', timeout: 15000 }); };
 
   console.log('[일괄 등록: 미리보기 안내]');
   const csv1 = '아이디,이름,소속,비밀번호,권한,그룹\n' + [
@@ -72,9 +74,11 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   console.log('[일괄 등록: 저장 · 그룹 배정]');
   await submit();
   const w = await page.evaluate(() => window.__writes.map(x => ({ t: x.t, n: Array.isArray(x.a) ? x.a.length : 1, a: x.a })));
-  const uw = w.filter(x => x.t === 'users'), gw = w.filter(x => x.t === 'group_members');
-  ok(uw.length === 1 && uw[0].n === 4 && uw[0].a.map(r => r.id).join() === 'new001,new002,new003,new004', '새 계정 4명이 한 번에(묶음으로) 저장되고 이미 있는 계정·중복 줄은 저장하지 않는다');
-  ok(uw[0].a[0].pw === 'pw1' && uw[0].a[3].dept === '' && uw[0].a.every(r => r.status === 'active'), '비밀번호·소속·상태가 맞게 저장된다 (소속이 빈 계정도 저장)');
+  const gw = w.filter(x => x.t === 'group_members');
+  const creates = () => AUTH_STATE.calls.filter(c => c.name === 'user-admin' && c.body.op === 'create');
+  const uw = creates();
+  ok(w.every(x => x.t !== 'users') && uw.length === 1 && uw[0].body.users.map(r => r.id).join() === 'new001,new002,new003,new004', '새 계정 4명이 서버(/api/user-admin)로 한 번에(묶음으로) 저장되고 이미 있는 계정·중복 줄은 보내지 않는다 (회원 표를 브라우저가 직접 쓰지 않음)');
+  ok(uw[0].body.users[0].pw === 'pw1' && uw[0].body.users[3].dept === '' && uw[0].as === 'admin', '비밀번호(서버가 암호화)·소속이 맞게 전달된다 (소속이 빈 계정도 저장, 관리자 토큰으로 요청)');
   const gs = (gw[0] && gw[0].a || []).map(r => r.group_id + ':' + r.user_id).sort().join();
   ok(gs === 'g1:new001,g1:new002,g1:old0001', '그룹 배정: 새 계정 2명(띄어쓰기 달라도 인식) + 이미 있던 계정 1명(old0001)이 지국_행정에 들어간다 (이미 그 그룹에 있던 old0002는 다시 넣지 않음): ' + gs);
   const rs = await page.textContent('#csv-result');
@@ -87,7 +91,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   const pv2 = await page.textContent('#csv-preview-rows');
   ok(/새로 등록 0명/.test(pv2) && /이미 있는 계정 6명/.test(pv2), '다시 올리면 새 계정 0명, 이미 있는 계정 6명으로 안내한다 (예전처럼 "중복이라 안 됨"이 아님)');
   await submit();
-  const w2 = await page.evaluate(() => window.__writes.filter(x => x.t === 'users' || x.t === 'group_members').length);
+  const w2 = (await page.evaluate(() => window.__writes.filter(x => x.t === 'users' || x.t === 'group_members').length)) + creates().length;
   ok(w2 === 0, '모두 이미 반영된 상태에서는 저장 요청이 한 건도 나가지 않는다 (중복 저장·오류 없음)');
   ok(/새 계정 0명 등록/.test(await page.textContent('#csv-result')) && /그룹 배정 0명/.test(await page.textContent('#csv-result')), '결과: 새 계정 0명 · 그룹 배정 0명');
 
@@ -96,7 +100,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   await up('b.csv', Buffer.from(csv2, 'utf8')); await submit();
   const g2 = await page.evaluate(() => window.__writes.filter(x => x.t === 'group_members').flatMap(x => x.a).map(r => r.group_id + ':' + r.user_id).sort().join());
   ok(g2 === 'g1:new003,g2:new004', '이미 있는 계정 new003·new004에 그룹만 추가된다 ("지국행정" → 지국_행정으로 인식): ' + g2);
-  ok(await page.evaluate(() => users.find(u => u.id === 'new003').pw === 'pw3' && users.length === 2305), '이미 있는 계정의 이름·비밀번호는 바뀌지 않고 새로 만들어지지도 않는다');
+  ok(await page.evaluate(() => users.find(u => u.id === 'new003').name === '박셋' && users.length === 2305) && creates().length === 0, '이미 있는 계정의 이름은 바뀌지 않고 새로 만들어지지도 않는다 (서버로 가는 등록 요청 없음)');
+  ok(await page.evaluate(() => users.every(u => !('pw' in u))), '화면의 회원 데이터에는 비밀번호가 없다');
 
   console.log('[한글 엑셀 CSV(EUC-KR) · 엑셀 파일]');
   // EUC-KR 바이트는 Node 기본에 인코더가 없어 브라우저의 TextEncoder 대신 미리 만든 바이트로 시험: "아이디,이름\nkr001,가나다" (EUC-KR)
@@ -115,17 +120,17 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
     await page.waitForSelector('#csv-preview', { state: 'visible', timeout: 10000 }); await page.waitForTimeout(150);
     ok(/새로 등록 2명/.test(await page.textContent('#csv-preview-rows')), '.xlsx 파일도 읽힌다 (예전에는 "준비 중"이라며 거절)');
     await submit();
-    const xw = await page.evaluate(() => window.__writes.filter(x => x.t === 'users').flatMap(x => x.a).map(r => r.id + '/' + r.name + '/' + r.pw + '/' + r.role).join());
+    const xw = creates().flatMap(c => c.body.users).map(r => r.id + '/' + r.name + '/' + r.pw + '/' + r.role).join();
     ok(xw === 'x001/엑셀일/a1/user,2002/엑셀이/1234/admin', '엑셀 칸 값(숫자 아이디·비밀번호 포함)이 그대로 저장된다: ' + xw);
   }
 
   console.log('[저장 일부 실패 시]');
-  await page.evaluate(() => { resetCsv(); window.__failTable = 'users'; });
+  await page.evaluate(() => { resetCsv(); });
+  AUTH_STATE.failures = { 'user-admin': 3 };
   await up('c.csv', Buffer.from('아이디,이름\nf001,실패일\nf002,실패이', 'utf8'));
-  await page.evaluate(() => window.__writes.length = 0); await page.click('#csv-submit-btn'); await page.waitForSelector('#csv-result', { state: 'visible' });
-  const fw = await page.evaluate(() => window.__writes.filter(x => x.t === 'users').map(x => Array.isArray(x.a) ? x.a.length : 1).join());
-  ok(fw === '2,1,1', '묶음 저장이 실패하면 한 줄씩 다시 시도한다 (묶음 2줄 → 1줄 → 1줄): ' + fw);
-  await page.evaluate(() => { window.__failTable = null; });
+  await page.evaluate(() => window.__writes.length = 0); AUTH_STATE.calls.length = 0; await page.click('#csv-submit-btn'); await page.waitForSelector('#csv-result', { state: 'visible', timeout: 20000 });
+  ok(creates().length === 3 && !/새 계정 2명 등록/.test(await page.textContent('#csv-result')) && await page.evaluate(() => !users.find(u => u.id === 'f001')), '서버가 계속 오류를 내면 3번 다시 시도하고, 저장되지 않은 계정은 화면에 추가되지 않으며 결과에 성공으로 표시되지 않는다: ' + (await page.textContent('#csv-result')).replace(/\s+/g, ' ').slice(0, 120));
+  AUTH_STATE.failures = {};
 
   console.log('[그룹 화면: 회원이 많을 때]');
   await page.evaluate(() => { switchUtab('group'); });

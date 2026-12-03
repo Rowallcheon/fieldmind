@@ -131,6 +131,19 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);min-height:1
 .dc-otherbox button{flex:none;padding:9px 14px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-size:13px;font-weight:600;font-family:var(--font);cursor:pointer;}
 .dc-otherbox button:disabled{opacity:.45;cursor:default;}
 .dc-empty{grid-column:1/-1;padding:14px;text-align:center;font-size:12px;color:var(--text3);}
+/* 선택지가 적고(6개 이하) 이름이 짧으면(14자 이하) 칩(알약) 버튼으로 한 줄씩 나열 */
+.dc-card.chips{border:0;background:transparent;border-radius:0;overflow:visible;margin-top:10px;}
+.dc-card.chips .dc-head{border:0;padding:0 0 8px;font-size:11px;font-weight:600;color:var(--text3);}
+.dc-card.chips .dc-list{display:flex;flex-wrap:wrap;gap:8px;padding:0;max-height:none;overflow:visible;}
+.dc-card.chips .dc-opt{border-radius:999px;padding:8px 16px;border-color:var(--accent);background:var(--bg);color:var(--accent);font-weight:600;}
+.dc-card.chips .dc-opt:hover{background:var(--accent-dim);}
+.dc-card.chips .dc-num{display:none;}
+.dc-card.chips .dc-txt{flex:none;}
+.dc-card.chips .dc-txt b{font-weight:600;white-space:normal;}
+.dc-card.chips .dc-opt.picked{background:var(--accent);border-color:var(--accent);color:#fff;}
+.dc-card.chips .dc-other{border-style:dashed;border-color:var(--text3);color:var(--text2);}
+.dc-card.chips .dc-otherbox{flex:1 1 100%;}
+.dc-card.chips .dc-foot{display:none;}
 body .msg-bubble{font-family:var(--font-chat);}   /* 챗봇 질문·답변은 기존 글씨체(Noto Sans KR) 유지, 나머지 화면은 Pretendard */
 /* ── 움직임 효과: 짧은 페이드·떠오름만 사용. 기기의 "움직임 줄이기" 설정이 켜져 있으면 전부 꺼짐 ── */
 /* 로그인 배경: 물방울·파도·반짝임 (정수기 이미지). 처음 로딩이 끝난 뒤(body.app-ready)에 시작 */
@@ -1650,6 +1663,128 @@ async function dbDel(table, match) {
   if (res.error) console.error('delete', table, res.error);
   return !res.error;
 }
+
+/* ── 가볍게 불러오기 ──
+   예전에는 접속할 때마다 모든 회원·문서(본문 포함)·대화 기록을 통째로 내려받아서, 많은 사람이 한꺼번에 들어오면 서버가 못 버텨 로딩에서 멈췄다.
+   이제는 ① 로그인할 때 그 사람 한 명의 정보만 확인하고 ② 그 사람이 볼 수 있는 제품군·모델·문서 '제목'만 받고 ③ 문서 본문은 답변에 필요할 때만 받는다.
+   (관리자는 예전처럼 전체를 받는다) */
+async function withRetry(fn, tries){
+  tries = tries || 3; let last;
+  for(let i = 0; i < tries; i++){
+    try{ return await fn(); }catch(e){ last = e; if(i < tries - 1) await new Promise(function(r){ setTimeout(r, 500 * Math.pow(2, i) + Math.random() * 500); }); }   // 몰릴 때 한꺼번에 다시 요청하지 않도록 조금씩 다르게 기다림
+  }
+  throw last;
+}
+// 조건을 붙여 읽는다. 실패하면 몇 번 다시 시도한 뒤 오류를 던진다 (빈 목록으로 착각해 "자료 없음"처럼 보이지 않도록)
+async function dbQFx(table, sel, fn){
+  return withRetry(async function(){
+    const res = await withBusy(function(){ return fn(sb.from(table).select(sel || '*')); });
+    if(res.error) throw new Error(table + ': ' + (res.error.message || res.error));
+    return res.data || [];
+  });
+}
+// 1000줄이 넘을 수 있는 조건부 읽기: 정렬 기준으로 나눠서 끝까지
+async function dbQPagedFx(table, sel, orderCols, fn){
+  const PAGE = 1000, out = [];
+  for(let from = 0; ; from += PAGE){
+    const rows = await withRetry(async function(){
+      const res = await withBusy(function(){ let q = fn(sb.from(table).select(sel || '*')); orderCols.forEach(function(c){ q = q.order(c); }); return q.range(from, from + PAGE - 1); });
+      if(res.error) throw new Error(table + ': ' + (res.error.message || res.error));
+      return res.data || [];
+    });
+    for(let i = 0; i < rows.length; i++) out.push(rows[i]);
+    if(rows.length < PAGE) break;
+  }
+  return out;
+}
+const DOC_LIGHT_COLS = 'id,model_id,title,cat,enabled,created_at';      // 문서 본문(content)은 빼고 읽는다
+const DOC_FETCH = new Map();                                            // 문서 id → 본문을 가져오는 중인 요청 (같은 문서를 두 번 요청하지 않음)
+// 본문이 아직 없는 문서(content가 undefined)의 본문을 20건씩 가져와 채운다. 이미 있으면 아무것도 하지 않는다.
+async function ensureDocContent(docs){
+  const need = (docs || []).filter(function(d){ return d && d.id && d.content === undefined; });
+  if(!need.length) return;
+  const byId = new Map(need.map(function(d){ return [d.id, d]; }));
+  const waits = [], fresh = [];
+  need.forEach(function(d){ const pr = DOC_FETCH.get(d.id); if(pr){ if(waits.indexOf(pr) < 0) waits.push(pr); } else fresh.push(d); });
+  for(let i = 0; i < fresh.length; i += 20){
+    const part = fresh.slice(i, i + 20), ids = part.map(function(d){ return d.id; });
+    const pr = (async function(){
+      const rows = await dbQFx('documents', 'id,content', function(q){ return q.in('id', ids); });
+      rows.forEach(function(r){ const d = byId.get(r.id); if(d && d.content === undefined) d.content = r.content == null ? '' : r.content; });
+      part.forEach(function(d){ if(d.content === undefined) d.content = ''; });       // 그 사이 삭제된 문서
+    })();
+    ids.forEach(function(id){ DOC_FETCH.set(id, pr); });
+    const done = function(){ ids.forEach(function(id){ if(DOC_FETCH.get(id) === pr) DOC_FETCH.delete(id); }); };
+    pr.then(done, done);
+    waits.push(pr);
+  }
+  await Promise.all(waits);
+}
+function buildProducts(pRows, mRows, dRows){
+  const byModel = new Map();
+  dRows.forEach(function(d){ let a = byModel.get(d.model_id); if(!a){ a = []; byModel.set(d.model_id, a); } a.push(d); });
+  const sortedP = pRows.slice().sort(function(a,b){ return (a.sort_order||0)-(b.sort_order||0); });
+  return sortedP.map(function(p) {
+    const sortedM = mRows.filter(function(m){ return m.product_id===p.id; })
+      .slice().sort(function(a,b){ return (a.sort_order||0)-(b.sort_order||0); });
+    return { id: p.id, name: p.name, icon: p.icon||'📦',
+      models: sortedM.map(function(m) {
+        return { id: m.id, name: m.name,
+          docs: (byModel.get(m.id) || []).map(function(d) {
+            return { id: d.id, title: d.title, cat: d.cat, content: d.content, enabled: d.enabled !== false, ts: d.created_at||'', date: (d.created_at||'').slice(0,10) };
+          })
+        };
+      })
+    };
+  });
+}
+function mapNotice(n){ return { id: n.id, title: n.title, body: n.body, date: (n.created_at||'').slice(0,10) }; }
+function mapInquiry(i){
+  return { id: i.id, userId: i.user_id, name: i.name, title: i.title, body: i.body, pw: i.pw,
+    answer: i.answer||'', answerDate: i.answer_date||'', read: i.is_read||false, date: (i.created_at||'').slice(0,10) };
+}
+// 그 사람 한 명의 정보만 가져온다 (pw를 주면 비밀번호까지 맞는지 확인). 없으면 null, 서버 오류면 오류를 던진다.
+async function fetchUserRow(id, pw){
+  const rows = await dbQFx('users', '*', function(q){ q = q.eq('id', id); if(pw != null) q = q.eq('pw', pw); return q.limit(1); });
+  return rows.find(function(r){ return r.id === id && (pw == null || r.pw === pw); }) || null;
+}
+// 일반 사용자: 내 그룹 → 허용된 제품군 → 그 제품군의 모델·문서 제목만
+async function loadUserData(u){
+  const gm = (await dbQFx('group_members', '*', function(q){ return q.eq('user_id', u.id); })).filter(function(r){ return r.user_id === u.id; });
+  const gids = [...new Set(gm.map(function(r){ return r.group_id; }))];
+  let gRows = [], gpRows = [];
+  if(gids.length){
+    const rs = await Promise.all([dbQFx('groups', '*', function(q){ return q.in('id', gids); }), dbQFx('group_products', '*', function(q){ return q.in('group_id', gids); })]);
+    gRows = rs[0].filter(function(g){ return gids.includes(g.id); }); gpRows = rs[1].filter(function(r){ return gids.includes(r.group_id); });
+  }
+  groups = gRows.map(function(g){
+    return { id: g.id, name: g.name, directChat: g.direct_chat === true,
+      catIds: gpRows.filter(function(r){ return r.group_id === g.id; }).map(function(r){ return r.product_id; }), memberIds: [u.id] };
+  });
+  const pids = [...new Set(groups.flatMap(function(g){ return g.catIds; }))];
+  let pRows = [], mRows = [], dRows = [];
+  if(pids.length){
+    const rs = await Promise.all([dbQFx('products', '*', function(q){ return q.in('id', pids); }), dbQFx('models', '*', function(q){ return q.in('product_id', pids); })]);
+    pRows = rs[0].filter(function(p){ return pids.includes(p.id); }); mRows = rs[1].filter(function(m){ return pids.includes(m.product_id); });
+    const mids = mRows.map(function(m){ return m.id; }), mset = new Set(mids), parts = [];
+    for(let i = 0; i < mids.length; i += 60) parts.push(mids.slice(i, i + 60));
+    const ds = await Promise.all(parts.map(function(ch){ return dbQPagedFx('documents', DOC_LIGHT_COLS, ['id'], function(q){ return q.in('model_id', ch); }); }));
+    ds.forEach(function(rows){ rows.forEach(function(d){ if(mset.has(d.model_id)) dRows.push(d); }); });
+  }
+  products = buildProducts(pRows, mRows, dRows);
+  users = [u]; chatLogs = [];
+  const nRows = await dbQ('notices');
+  notices = nRows.map(mapNotice);
+  const iqRows = (await dbQFx('inquiries', '*', function(q){ return q.eq('user_id', u.id); })).filter(function(r){ return r.user_id === u.id; });
+  inquiries = iqRows.map(mapInquiry);
+}
+// 로그인·복원 직후: 관리자는 전체, 일반 사용자는 내 것만 불러온다
+async function loadSessionData(u){
+  if(!GEMINI_API_KEY) await loadSettings();
+  if(u.role === 'admin'){ await loadAllData({quiet: true}); return users.find(function(x){ return x.id === u.id; }) || u; }
+  await loadUserData(u);
+  return u;
+}
 async function dbUps(table, row, col) {
   col = col || 'id';
   const res = await withBusy(function(){ return sb.from(table).upsert(row, {onConflict: col}); });
@@ -1727,51 +1862,37 @@ function showLoadingOverlay(show) {
 }
 setTimeout(function(){ document.body.classList.add('app-ready'); if (window.LoginSky) LoginSky.sync(); }, 12000);   // 혹시 로딩이 끝나지 않아도 효과가 영영 안 나오는 일이 없도록
 
-async function loadAllData() {
-  showLoadingOverlay(true);
+async function loadSettings() {
+  var settings = await dbQ('app_settings');
+  var ks = settings.find(function(s){ return s.key==='gemini_api_key'; });
+  if (ks && ks.value) {
+    GEMINI_API_KEY = ks.value;
+    // API 키 상태 표시 업데이트
+    var statusEl = document.getElementById('groq-key-status');
+    if(statusEl) statusEl.innerHTML = '<span style="color:var(--success);">✅ API 키 적용 중 · 챗봇 활성화</span>'
+      + '<span style="font-size:11px;color:var(--text3);margin-left:8px;">(저장된 키: '+ks.value.slice(0,8)+'••••••••)</span>';
+  } else {
+    var statusEl = document.getElementById('groq-key-status');
+    if(statusEl) statusEl.innerHTML = '<span style="color:var(--danger);">● 키 미입력 (데모 모드)</span>';
+  }
+  var ms2 = settings.find(function(s){ return s.key==='gemini_model'; });
+  if (ms2 && ms2.value) GEMINI_MODEL = ms2.value;
+}
+
+async function loadAllData(opts) {
+  var quiet = !!(opts && opts.quiet);
+  if (!quiet) showLoadingOverlay(true);
   try {
     users = await dbQAll('users', ['id']);
     var nRows = await dbQ('notices');
-    notices = nRows.map(function(n) {
-      return { id: n.id, title: n.title, body: n.body, date: (n.created_at||'').slice(0,10) };
-    });
+    notices = nRows.map(mapNotice);
     var iqRows = await dbQ('inquiries');
-    inquiries = iqRows.map(function(i) {
-      return { id: i.id, userId: i.user_id, name: i.name, title: i.title, body: i.body, pw: i.pw,
-        answer: i.answer||'', answerDate: i.answer_date||'', read: i.is_read||false,
-        date: (i.created_at||'').slice(0,10) };
-    });
+    inquiries = iqRows.map(mapInquiry);
     var pRows = await dbQ('products');
     var mRows = await dbQ('models');
     var dRows = await dbQ('documents');
-    const sortedP = pRows.slice().sort(function(a,b){ return (a.sort_order||0)-(b.sort_order||0); });
-    products = sortedP.map(function(p) {
-      const sortedM = mRows.filter(function(m){ return m.product_id===p.id; })
-        .slice().sort(function(a,b){ return (a.sort_order||0)-(b.sort_order||0); });
-      return { id: p.id, name: p.name, icon: p.icon||'📦',
-        models: sortedM.map(function(m) {
-          return { id: m.id, name: m.name,
-            docs: dRows.filter(function(d){ return d.model_id===m.id; }).map(function(d) {
-              return { id: d.id, title: d.title, cat: d.cat, content: d.content, enabled: d.enabled !== false, ts: d.created_at||'', date: (d.created_at||'').slice(0,10) };
-            })
-          };
-        })
-      };
-    });
-    var settings = await dbQ('app_settings');
-    var ks = settings.find(function(s){ return s.key==='gemini_api_key'; });
-    if (ks && ks.value) {
-      GEMINI_API_KEY = ks.value;
-      // API 키 상태 표시 업데이트
-      var statusEl = document.getElementById('groq-key-status');
-      if(statusEl) statusEl.innerHTML = '<span style="color:var(--success);">✅ API 키 적용 중 · 챗봇 활성화</span>'
-        + '<span style="font-size:11px;color:var(--text3);margin-left:8px;">(저장된 키: '+ks.value.slice(0,8)+'••••••••)</span>';
-    } else {
-      var statusEl = document.getElementById('groq-key-status');
-      if(statusEl) statusEl.innerHTML = '<span style="color:var(--danger);">● 키 미입력 (데모 모드)</span>';
-    }
-    var ms2 = settings.find(function(s){ return s.key==='gemini_model'; });
-    if (ms2 && ms2.value) GEMINI_MODEL = ms2.value;
+    products = buildProducts(pRows, mRows, dRows);
+    await loadSettings();
 
     // chat_logs DB에서 로드 (최근 500건)
     try {
@@ -1813,7 +1934,7 @@ async function loadAllData() {
     console.error('loadAllData:', e);
     // 치명적 오류여도 로딩 화면은 반드시 제거
   }
-  await showLoadingOverlay(false);
+  if (!quiet) await showLoadingOverlay(false);
 }
 
 /* session */
@@ -2278,7 +2399,13 @@ var TagFx = (function(){
   return {play: play, leave: leave, _state: function(){ return {played: played, done: done, particles: parts.length, w: W, h: H, font: fontPx, top: topPx, family: FAMILY}; }};
 })();
 function loginShake(){const c=document.querySelector('#screen-login .login-card');if(!c)return;c.classList.add('shake');setTimeout(()=>c.classList.remove('shake'),500);if(c.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches)c.animate([{transform:'translateX(0)'},{transform:'translateX(-9px)'},{transform:'translateX(8px)'},{transform:'translateX(-6px)'},{transform:'translateX(4px)'},{transform:'translateX(0)'}],{duration:450,easing:'ease-in-out'});}   // 로그인 실패 때 카드가 살짝 흔들림
+let _loginBusy=false;
 async function doLogin(){
+  if(_loginBusy) return;                                   // 로딩 중에 또 눌러도 한 번만
+  _loginBusy=true;
+  try{ await _doLogin(); } finally { _loginBusy=false; }
+}
+async function _doLogin(){
   const id=document.getElementById('login-id').value.trim();
   const pw=document.getElementById('login-pw').value;
   const err=document.getElementById('login-error');
@@ -2287,11 +2414,15 @@ async function doLogin(){
   const remember=document.getElementById('remember-me')?.checked;
   if(remember){ localStorage.setItem('saved_id',id); localStorage.setItem('saved_pw',pw); localStorage.setItem('remember','1'); }
   else { localStorage.removeItem('saved_id'); localStorage.removeItem('saved_pw'); localStorage.setItem('remember','0'); }
-  // DB에서 인증
-  if(users.length===0) await loadAllData();
-  const u=users.find(x=>x.id===id&&x.pw===pw);
+  // DB에서 인증 — 이 사람 한 명의 정보만 조회한다 (전체 회원 목록은 내려받지 않음)
+  let u=null;
+  try{ u=await fetchUserRow(id,pw); }
+  catch(e){ console.error('로그인 조회 실패:',e); err.style.display='block';err.textContent='접속이 몰려 잠시 느립니다. 잠시 후 다시 시도해 주세요.';loginShake();return; }
   if(!u){err.style.display='block';err.textContent='아이디 또는 비밀번호가 올바르지 않습니다.';loginShake();return;}
   if(u.status==='inactive'){err.style.display='block';err.textContent='비활성화된 계정입니다.';loginShake();return;}
+  showLoadingOverlay(true);
+  try{ u=await loadSessionData(u); }                        // 관리자는 전체, 일반 사용자는 내 것만 불러온다
+  catch(e){ console.error('자료 불러오기 실패:',e); await showLoadingOverlay(false); err.style.display='block';err.textContent='자료를 불러오지 못했습니다. 접속이 몰렸을 수 있어요. 잠시 후 다시 시도해 주세요.';loginShake();return; }
   currentUser=u;
   libLogin(id,pw);   // 자료실 토큰 자동 발급 (뒤에서 실행, 실패해도 챗봇에는 영향 없음)
   // 마지막 로그인 시각 기록 (실패해도 로그인 자체엔 영향 없도록 별도 처리)
@@ -2309,6 +2440,7 @@ async function doLogin(){
   saveSession(u.id);
   libLoginP.then(function(){ if(currentUser&&currentUser.id===u.id) saveSession(u.id); });   // 자료실 토큰이 도착하면 같이 보관
   enterApp(u);
+  await showLoadingOverlay(false);
 }
 /* 로그인 직후(또는 새로고침 후 복원)에 역할별 첫 화면을 연다 */
 function enterApp(u){
@@ -2336,13 +2468,17 @@ function saveSession(id){
   }catch(e){}
 }
 function clearSession(){ try{ sessionStorage.removeItem(SESSION_KEY); }catch(e){} }
-function restoreSession(){
+async function restoreSession(){
   let ss=null;
   try{ ss=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null'); }catch(e){}
   if(!ss||!ss.id) return false;
   if(Date.now()-(ss.t||0)>SESSION_MAX_MS){ clearSession(); return false; }
-  const u=users.find(x=>x.id===ss.id);
+  let u=null;
+  try{ u=await fetchUserRow(ss.id); }
+  catch(e){ console.warn('로그인 복원: 서버 응답 없음(보관 정보는 그대로 둠):',e); return false; }
   if(!u||u.status==='inactive'){ clearSession(); return false; }
+  try{ u=await loadSessionData(u); }
+  catch(e){ console.warn('로그인 복원: 자료 불러오기 실패:',e); return false; }
   currentUser=u; libToken=ss.tok||null; libLoginP=null;
   enterApp(u);
   return true;
@@ -2554,6 +2690,8 @@ function activateChat(){
   document.getElementById('hf-toggle-btn').disabled=false;
   document.getElementById('chat-hint-txt').textContent='['+selProduct.name+' > '+selModel.name+']';
   renderWelcome();
+  const _am=selModel;                                      // 문서 본문은 이 모델을 고른 뒤에 받는다 (받는 동안 추천 질문은 제목 기준으로 먼저 보임)
+  ensureDocContent(activeDocs(_am)).then(function(){ if(selModel===_am && document.querySelector('#chat-body .chat-welcome')) renderWelcome(); }).catch(function(e){ console.warn('문서 본문 미리 받기 실패:',e); });
   showToast(selProduct.name+' > '+selModel.name+' 선택됨','success');
 }
 const CHAT_PROMPT_HTML = `<div class="chat-prompt"><div class="cp-tile"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M40 29a4 4 0 0 1-4 4H17l-9 8V13a4 4 0 0 1 4-4h24a4 4 0 0 1 4 4z"/><path d="M24 15v10M19 20h10" stroke-width="2.6"/></svg></div><h2>제품군과 모델을 먼저 선택하세요</h2><p style="font-size:13px;color:var(--text2);margin-top:6px;">위 목록에서 제품군과 모델을 고르면 바로 챗봇이 시작됩니다.</p><div class="cp-steps"><span><b>1</b>제품군 선택</span><i>→</i><span><b>2</b>모델 선택</span></div></div>`;
@@ -2614,6 +2752,7 @@ async function sendQuick(t){document.getElementById('chat-inp').value=t;sendMsg(
    필요한 문서를 고르게 한 뒤 그 문서 본문만 넣어 답한다. 질문이 모호하면 되묻고, 못 찾으면 제품군/모델 선택으로 안내한다. */
 const DIRECT_ID = '__direct';
 const DIRECT_ALL_LIMIT = 80000;     // 허용 문서 전체가 이 글자 수 이하이면 선택 단계 없이 전부 전달
+const DIRECT_PRELOAD_MAX = 150;    // 허용 문서가 이 건수 이하일 때만 '전부 전달할 수 있는지' 확인하려고 본문을 미리 받는다 (그보다 많으면 곧바로 문서 선택 단계로)
 const DIRECT_PICK_MAX = 10;         // 선택 단계에서 고를 수 있는 문서 수
 const DIRECT_PICK_MAX_CMP = 24;     // 모델끼리 비교하는 질문일 때 고를 수 있는 문서 수 (모델마다 1~2개씩 고르므로 더 많이)
 const DIRECT_CTX_MAX = 300000;      // 답변 단계에 넣는 문서 본문 최대 글자 수
@@ -2655,6 +2794,7 @@ function directChips(items, onPick, o){
   const body = document.getElementById('chat-body'), bub = body.querySelector('.msg.bot:last-child .msg-bubble');
   if(!bub) return;
   const card = document.createElement('div'); card.className = 'dc-card';
+  if(o.other && !o.back && items.length <= 6 && items.every(it => !it.sub && String(it.label).length <= 14)) card.classList.add('chips');   // 적고 짧으면 칩 모양
   const head = document.createElement('div'); head.className = 'dc-head';
   const ht = document.createElement('span'); ht.textContent = (o.head || '선택해 주세요') + (o.noCount ? '' : ' · ' + items.length + '개'); head.appendChild(ht);
   const list = document.createElement('div'); list.className = 'dc-list';
@@ -2716,7 +2856,11 @@ function directNeedsModel(picked){
 async function directRoute(text){
   const ents = directEntries();
   if(!ents.length) return {kind: 'ask', text: '현재 열람할 수 있는 문서가 없습니다. 관리자에게 문의하세요.', options: []};
-  if(ents.reduce((a, e) => a + (e.d.content || '').length, 0) <= DIRECT_ALL_LIMIT) return {kind: 'select', scope: directScopeOf(ents)};
+  const entLen = () => ents.reduce((a, e) => a + (e.d.content || '').length, 0), entUnloaded = () => ents.filter(e => e.d.content === undefined).length;
+  if(entUnloaded() && ents.length <= DIRECT_PRELOAD_MAX){      // 본문을 아직 안 받은 문서: 20건씩 받으며 한도를 넘으면 멈춘다
+    for(let i = 0; i < ents.length && entLen() <= DIRECT_ALL_LIMIT; i += 20) await ensureDocContent(ents.slice(i, i + 20).map(e => e.d));
+  }
+  if(!entUnloaded() && entLen() <= DIRECT_ALL_LIMIT) return {kind: 'select', scope: directScopeOf(ents)};
   const index = ents.map(e => e.n + ' | ' + e.p.name + ' > ' + e.m.name + ' | ' + (e.d.cat || '') + ' | ' + e.d.title).join('\n');
   const sys = `당신은 문서 검색 도우미입니다. 아래 [문서 목록]에서 사용자의 마지막 질문(이전 대화 포함)에 답하는 데 필요한 문서를 고르세요. 반드시 JSON 한 개만 출력하세요.
 출력 형식: {"action":"select|ask_model|ask|unknown","docs":[문서번호,...],"compare":false,"question":"","product":"","options":[]}
@@ -2752,6 +2896,7 @@ ${index}`;
   if(j.action === 'select'){
     const cmp = j.compare === true;                         // 모델끼리 비교하는 질문이면 더 많은 문서를 고를 수 있고, 모델을 되묻지 않는다
     const nums = [...new Set((Array.isArray(j.docs) ? j.docs : []).map(Number))].filter(n => n >= 1 && n <= ents.length).slice(0, cmp ? DIRECT_PICK_MAX_CMP : DIRECT_PICK_MAX);
+    await ensureDocContent(nums.map(n => ents[n - 1].d));     // 고른 문서의 본문을 받아 온다
     const picked = []; let total = 0;
     let skipped = 0;
     for(const n of nums){ const e = ents[n - 1], len = (e.d.content || '').length; if(picked.length && total + len > DIRECT_CTX_MAX){ skipped++; continue; } picked.push(e); total += len; }
@@ -2892,6 +3037,14 @@ function chatGuessChoices(reply){
 }
 
 async function runAnswer(text,tid,scope){
+  try{ await ensureDocContent(scope.items.map(e=>e.d)); }      // 답변에 쓸 문서의 본문이 아직 없으면 지금 받아 온다
+  catch(e){
+    console.error('문서 본문 불러오기 실패:',e);
+    removeTyping(tid);
+    appendMsg('bot','⚠️ 문서를 불러오지 못했습니다. 접속이 몰렸을 수 있어요. 잠시 후 다시 시도해 주세요.',null);
+    if(handsfreeMode) setTimeout(()=>startListeningHF(),1000);
+    return;
+  }
   // 실제 문서 텍스트를 컨텍스트로 구성 (넘겨받은 문서 전부 포함)
   let docCtx = '';
   const useDocs = scope.items.map(e=>e.d);
@@ -6487,9 +6640,16 @@ function showToast(msg,type=''){
 }
 
 document.getElementById('login-pw').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
+// 앱을 열 때는 설정(API 키)만 불러온다. 회원·문서 자료는 로그인한 뒤 그 사람 몫만 불러온다 (새로고침 복원이면 바로 이어서)
+async function bootApp(){
+  showLoadingOverlay(true);
+  try{ await loadSettings(); }catch(e){ console.warn('설정 불러오기 실패:',e); }
+  try{ if(!currentUser) await restoreSession(); }catch(e){ console.warn('로그인 복원 실패:',e); }
+  await showLoadingOverlay(false);
+}
 // 페이지 로드 시 DB 데이터 미리 로드
 window.addEventListener('DOMContentLoaded', function(){
-  Promise.resolve(loadAllData()).then(function(){ if(!currentUser) restoreSession(); }).catch(function(e){ console.warn('로그인 복원 실패:',e); });
+  bootApp();
   // iOS Safari 탭키/터치 모두 대응 - 화면 밀림 방지
   var isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
   if(isIOS){

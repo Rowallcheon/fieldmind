@@ -210,6 +210,49 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
     await page.evaluate(() => laReload());
     C.fs.rmSync(base, { recursive: true, force: true });
   });
+  await step('구글 드라이브에서 가져오기: 링크 읽기 → 대그룹 고르기 → 미리보기 → 서버가 복사해 분류·자료 생성 → 다시 하면 이어서(실패만 남음)', async () => {
+    const before = await overview(), oldCat = new Set(before.categories.map(c => c.id)), oldDoc = new Set(before.docs.map(d => d.id));
+    await page.click('#la-tabs button[data-t="tree"]');
+    await page.click('button:has-text("☁ 구글 드라이브에서 가져오기")');
+    assert.equal(await page.isVisible('#laf-src-drive'), true); assert.equal(await page.isVisible('#laf-src-pc'), false);
+    assert.equal(await page.isEnabled('#laf-ok'), false);
+    await page.fill('#laf-drive-url', 'https://drive.google.com/drive/folders/' + C.drive.ROOT + '?usp=drive_link');
+    await page.click('#laf-drive-read');
+    await page.waitForFunction(() => document.getElementById('laf-sum').textContent.includes('올릴 파일'), null, { timeout: 15000 });
+    const tops = await page.$$eval('#laf-tops-list label', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+    assert.deepEqual(tops, ['공기청정기 (2개 파일)', '매거진 (2개 파일)', '정수기 (5개 파일)'], JSON.stringify(tops));
+    let sum = await page.textContent('#laf-sum');
+    assert.ok(sum.includes('새로 만들 분류 6개 · 올릴 파일 7개'), sum);
+    assert.ok(sum.includes('.xlsx 1개') && sum.includes('용량 초과') && sum.includes('너무 큰 파일.pdf'), sum);
+    await page.uncheck('#laf-tops-list input[data-n="매거진"]');                       // 매거진은 이번에 가져오지 않는다
+    sum = await page.textContent('#laf-sum');
+    assert.ok(sum.includes('새로 만들 분류 5개 · 올릴 파일 5개'), sum);
+    await page.click('#laf-ok', { timeout: 8000 }).catch(e => { throw new Error(e.message.replace(/\n/g, ' | ').slice(0, 1200)); });
+    await page.waitForFunction(() => document.getElementById('laf-now').textContent.includes('끝났습니다'), null, { timeout: 60000 });
+    assert.ok((await page.textContent('#laf-now')).includes('올린 자료 5개'), await page.textContent('#laf-now'));
+    let all = await overview(), nc = all.categories.filter(c => !oldCat.has(c.id)), nd = all.docs.filter(d => !oldDoc.has(d.id));
+    assert.deepEqual(nc.map(c => c.name + ':' + c.level).sort(), ['29. 모델 A:2', '30. 모델 B:2', '공기청정기:1', '모델 C:2', '정수기:1']);
+    assert.deepEqual(nd.map(d => d.title).sort(), ['1. 가이드 A', '2. 설치 B', '교육자료 (구글 문서)', '매뉴얼 D', '수리 C']);
+    assert.ok(nd.every(d => d.file_type === 'pdf' && d.is_latest && Number(d.file_size) > 1000));
+    // 다시 읽으면(이번에는 매거진도 포함) 이미 가져온 5개는 건너뛰고 새 2개만 대상 → 하나는 다운로드 제한 파일이라 실패 목록에 남는다
+    await page.click('#laf-drive-read');
+    await page.waitForFunction(() => document.getElementById('laf-sum').textContent.includes('올릴 파일 2개'), null, { timeout: 15000 });
+    sum = await page.textContent('#laf-sum');
+    assert.ok(sum.includes('이미 같은 제목의 자료가 있어 건너뜀: 5개') && sum.includes('새로 만들 분류 1개'), sum);
+    await page.click('#laf-ok');
+    await page.waitForFunction(() => document.getElementById('laf-now').textContent.includes('끝났습니다'), null, { timeout: 60000 });
+    assert.ok((await page.textContent('#laf-now')).includes('올린 자료 1개 · 실패 1개'), await page.textContent('#laf-now'));
+    const fail = await page.textContent('#laf-sum'); assert.ok(fail.includes('다운로드 제한.pdf') && fail.includes('편집자'), fail);
+    all = await overview(); nd = all.docs.filter(d => !oldDoc.has(d.id)); nc = all.categories.filter(c => !oldCat.has(c.id));
+    const img = nd.find(d => d.title === '사진'); assert.equal(img.file_type, 'image');
+    assert.equal(nd.length, 6);
+    await page.screenshot({ path: C.OUT + '/e2e_drive_done.png' });
+    await page.click('#laf-cancel');
+    const t = await tok();                                                                   // 정리
+    for (const d of nd) await C.api('library-admin', { action: 'doc.delete', id: d.id }, t);
+    for (const c of [...nc].sort((a, b) => b.level - a.level)) await C.api('library-admin', { action: 'category.delete', id: c.id }, t);
+    await page.evaluate(() => laReload());
+  });
   await step('대시보드 무료 사용량에 자료실 파일 저장공간이 표시된다', async () => {
     await page.click('#sb-dashboard'); await page.waitForFunction(() => document.getElementById('usage-bars').textContent.includes('자료실 파일 저장공간'), null, { timeout: 8000 });
     const t = await page.textContent('#usage-bars'); assert.ok(/자료 1건, 이전 버전 포함/.test(t) && /남음 100%/.test(t), t);

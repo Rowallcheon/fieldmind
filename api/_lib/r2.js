@@ -57,6 +57,11 @@ function makeR2(env = process.env, fetchImpl = (...a) => fetch(...a)) {
       if (!res.ok) throw new HttpError(502, '파일 저장소 확인에 실패했습니다.', { status: res.status, key });
       return { exists: true, size: Number(res.headers.get('content-length') || 0), contentType: res.headers.get('content-type') };
     },
+    /** 서버가 직접 파일을 올림 (구글 드라이브 가져오기용) */
+    async put(key, body, contentType) {
+      const res = await fetchImpl(presign('PUT', key, 600), { method: 'PUT', body, headers: { 'Content-Type': contentType || 'application/octet-stream' } });
+      if (!res.ok) throw new HttpError(502, '파일 저장소에 올리지 못했습니다.', { status: res.status, key });
+    },
     /** 파일 삭제. 이미 없어도 성공으로 취급 */
     async remove(key) {
       const res = await fetchImpl(presign('DELETE', key, 60), { method: 'DELETE' });

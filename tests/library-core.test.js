@@ -40,12 +40,12 @@ test('대그룹이 inherit이면 전체 공개', () => {
   assert.deepEqual(ids(A.visibleDocs()), ['d1']);
 });
 
-test('restricted 분류는 허용된 기존 그룹/자료실 그룹/개인만', () => {
+test('restricted 분류는 허용된 자료실 그룹/개인만 (기존 그룹 허용은 무시)', () => {
   const cats = [cat('c1', null, 1, 'restricted')];
   const docs = [doc('d1', 'c1')];
   const none = createAccess({ categories: cats, docs, permissions: [perm('category', 'c1', 'group', 'g1')], user });
   assert.deepEqual(none.visibleCategories(), []);
-  const byGroup = createAccess({ categories: cats, docs, permissions: [perm('category', 'c1', 'group', 'g1')], user, groupIds: ['g1'] });
+  const byGroup = createAccess({ categories: cats, docs, permissions: [perm('category', 'c1', 'library_group', 'L1')], user, libGroupIds: ['L1'] });
   assert.deepEqual(ids(byGroup.visibleCategories()), ['c1']);
   const byLib = createAccess({ categories: cats, docs, permissions: [perm('category', 'c1', 'library_group', 'L1')], user, libGroupIds: ['L1'] });
   assert.deepEqual(ids(byLib.visibleDocs()), ['d1']);
@@ -64,10 +64,10 @@ test('허용 대상이 하나도 없는 restricted는 사용자에게 보이지 
 test('하위 분류는 가장 가까운 상위 설정을 따른다', () => {
   const cats = [cat('c1', null, 1, 'restricted'), cat('c2', 'c1', 2), cat('c3', 'c2', 3)];
   const docs = [doc('d3', 'c3')];
-  const p = [perm('category', 'c1', 'group', 'g1')]; // 상위(c1)의 허용 목록이 하위에도 적용
+  const p = [perm('category', 'c1', 'library_group', 'L1')]; // 상위(c1)의 허용 목록이 하위에도 적용
   assert.deepEqual(createAccess({ categories: cats, docs, permissions: p, user }).visibleDocs(), []);
-  assert.deepEqual(ids(createAccess({ categories: cats, docs, permissions: p, user, groupIds: ['g1'] }).visibleCategories()), ['c1', 'c2', 'c3']);
-  assert.deepEqual(ids(createAccess({ categories: cats, docs, permissions: p, user, groupIds: ['g1'] }).visibleDocs()), ['d3']);
+  assert.deepEqual(ids(createAccess({ categories: cats, docs, permissions: p, user, libGroupIds: ['L1'] }).visibleCategories()), ['c1', 'c2', 'c3']);
+  assert.deepEqual(ids(createAccess({ categories: cats, docs, permissions: p, user, libGroupIds: ['L1'] }).visibleDocs()), ['d3']);
 });
 
 test('중간 분류가 자기 설정(all)을 가져도 상위가 막혀 있으면 보이지 않는다', () => {
@@ -101,8 +101,8 @@ test('자료가 all이어도 분류가 막혀 있으면 보이지 않는다', ()
 
 test('자료의 inherit은 소속 분류의 실제 규칙을 따른다 (상위에서 물려받은 것 포함)', () => {
   const cats = [cat('c1', null, 1, 'restricted'), cat('c2', 'c1', 2)];
-  const p = [perm('category', 'c1', 'group', 'g1')];
-  assert.deepEqual(ids(createAccess({ categories: cats, docs: [doc('d', 'c2')], permissions: p, user, groupIds: ['g1'] }).visibleDocs()), ['d']);
+  const p = [perm('category', 'c1', 'library_group', 'L1')];
+  assert.deepEqual(ids(createAccess({ categories: cats, docs: [doc('d', 'c2')], permissions: p, user, libGroupIds: ['L1'] }).visibleDocs()), ['d']);
   assert.deepEqual(createAccess({ categories: cats, docs: [doc('d', 'c2')], permissions: p, user }).visibleDocs(), []);
 });
 
@@ -124,5 +124,11 @@ test('상위가 없는(고아) 분류와 순환 구조는 안전하게 숨긴다
 test('다른 사람/다른 그룹의 허용은 적용되지 않는다', () => {
   const cats = [cat('c1', null, 1, 'restricted')];
   const p = [perm('category', 'c1', 'group', 'g2'), perm('category', 'c1', 'library_group', 'L2')];
-  assert.deepEqual(createAccess({ categories: cats, docs: [], permissions: p, user, groupIds: ['g1'], libGroupIds: ['L1'] }).visibleCategories(), []);
+  assert.deepEqual(createAccess({ categories: cats, docs: [], permissions: p, user, libGroupIds: ['L1'] }).visibleCategories(), []);
+});
+
+test('기존 그룹(group) 허용은 그 그룹 회원이어도 적용되지 않는다 (열려 있는 표에 의존하지 않음)', () => {
+  const cats = [cat('c1', null, 1, 'restricted')];
+  const p = [perm('category', 'c1', 'group', 'g1')];
+  assert.deepEqual(createAccess({ categories: cats, docs: [], permissions: p, user, groupIds: ['g1'] }).visibleCategories(), []);
 });

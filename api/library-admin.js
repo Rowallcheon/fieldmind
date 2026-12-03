@@ -224,6 +224,20 @@ const actions = {
     if (del.length) await db.remove('library_group_members', [['group_id', 'eq', id], ['user_id', 'in', del]]);
     return { ok: true, added: add.length, removed: del.length };
   },
+  /* 기존 그룹(챗봇 권한용)의 회원을 이 자료실 그룹에 "한 번 복사"한다. 복사한 뒤에는 두 그룹이 따로 관리된다. */
+  async 'group.copyFrom'({ db, body }) {
+    const id = needUuid(body.groupId, '그룹');
+    if (!(await one(db, 'library_groups', id, 'id'))) throw new HttpError(404, '그룹을 찾을 수 없습니다.');
+    const baseId = typeof body.baseGroupId === 'string' ? body.baseGroupId.trim() : '';
+    if (!baseId || baseId.length > 100) throw new HttpError(400, '복사할 기존 그룹이 올바르지 않습니다.');
+    const base = await db.select('groups', { select: 'id', filters: [['id', 'eq', baseId]], limit: 1 });
+    if (!base.length) throw new HttpError(404, '기존 그룹을 찾을 수 없습니다.');
+    const baseMembers = await db.selectAll('group_members', { select: 'user_id', filters: [['group_id', 'eq', baseId]], order: 'user_id' });
+    const have = new Set((await db.selectAll('library_group_members', { select: 'user_id', filters: [['group_id', 'eq', id]], order: 'user_id' })).map(r => r.user_id));
+    const add = [...new Set(baseMembers.map(r => r.user_id))].filter(u => !have.has(u));
+    for (let i = 0; i < add.length; i += 500) await db.insert('library_group_members', add.slice(i, i + 500).map(u => ({ group_id: id, user_id: u })));
+    return { ok: true, added: add.length, skipped: baseMembers.length - add.length };
+  },
 
   /* ── 공개 범위 + 허용 대상 ── */
   async 'access.set'({ db, body }) {
@@ -238,18 +252,18 @@ const actions = {
 
     if (visibility === 'restricted' || Array.isArray(body.subjects)) {
       const subs = (Array.isArray(body.subjects) ? body.subjects : []).map(s => {
-        if (!s || !['group', 'library_group', 'user'].includes(s.type) || typeof s.id !== 'string' || !s.id || s.id.length > 100) throw new HttpError(400, '허용 대상이 올바르지 않습니다.');
+        if (!s || !['library_group', 'user'].includes(s.type) || typeof s.id !== 'string' || !s.id || s.id.length > 100) throw new HttpError(400, '허용 대상이 올바르지 않습니다.');
         if (s.type === 'library_group') needUuid(s.id, '자료실 그룹');
         return s;
       });
       const key = s => s.type + ':' + s.id;
       const have = await db.select('library_permissions', { select: 'id,subject_type,group_id,library_group_id,user_id', filters: [['target_type', 'eq', targetType], [col, 'eq', targetId]] });
-      const haveKey = r => r.subject_type + ':' + (r.subject_type === 'group' ? r.group_id : r.subject_type === 'library_group' ? r.library_group_id : r.user_id);
+      const haveKey = r => r.subject_type + ':' + (r.subject_type === 'library_group' ? r.library_group_id : r.user_id);
       const wantSet = new Set(subs.map(key)), haveSet = new Set(have.map(haveKey));
       const delIds = have.filter(r => !wantSet.has(haveKey(r))).map(r => r.id);
       const addRows = [...new Map(subs.filter(s => !haveSet.has(key(s))).map(s => [key(s), s])).values()].map(s => ({
         target_type: targetType, [col]: targetId, subject_type: s.type,
-        group_id: s.type === 'group' ? s.id : null, library_group_id: s.type === 'library_group' ? s.id : null, user_id: s.type === 'user' ? s.id : null,
+        group_id: null, library_group_id: s.type === 'library_group' ? s.id : null, user_id: s.type === 'user' ? s.id : null,
       }));
       if (addRows.length) await db.insert('library_permissions', addRows);
       if (delIds.length) await db.remove('library_permissions', [['id', 'in', delIds]]);

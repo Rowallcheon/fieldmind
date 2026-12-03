@@ -12,13 +12,13 @@
  * @param {Array} p.docs         library_docs 행
  * @param {Array} p.permissions  library_permissions 행
  * @param {{id:string, role:string}} p.user
- * @param {string[]} p.groupIds     사용자가 속한 기존 그룹(groups) id
+ * (기존 그룹(groups)은 권한 대상으로 쓰지 않는다 — 그 표는 브라우저에서 고칠 수 있어서, 자료실은 자료실 전용 그룹만 믿는다)
  * @param {string[]} p.libGroupIds  사용자가 속한 자료실 그룹(library_groups) id
  */
-function createAccess({ categories, docs, permissions, user, groupIds = [], libGroupIds = [] }) {
+function createAccess({ categories, docs, permissions, user, libGroupIds = [] }) {
   const isAdmin = user.role === 'admin';
   const catById = new Map(categories.map(c => [c.id, c]));
-  const myGroups = new Set(groupIds), myLibGroups = new Set(libGroupIds);
+  const myLibGroups = new Set(libGroupIds);
 
   const permsByTarget = new Map();
   for (const p of permissions) {
@@ -27,7 +27,6 @@ function createAccess({ categories, docs, permissions, user, groupIds = [], libG
     permsByTarget.get(key).push(p);
   }
   function subjectMatches(p) {
-    if (p.subject_type === 'group') return myGroups.has(p.group_id);
     if (p.subject_type === 'library_group') return myLibGroups.has(p.library_group_id);
     if (p.subject_type === 'user') return p.user_id === user.id;
     return false;

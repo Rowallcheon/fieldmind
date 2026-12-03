@@ -1,0 +1,192 @@
+'use strict';
+// 로그인·비밀번호·회원 관리 서버 함수 시험 (가짜 DB, 네트워크 없음). 실행: node --test tests/
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { verifyToken } = require('../api/_lib/http');
+process.env.LIBRARY_TOKEN_SECRET = 'x'.repeat(40);
+const auth = require('../api/_lib/auth');
+const authLogin = require('../api/auth-login');
+const authSession = require('../api/auth-session');
+const authPassword = require('../api/auth-password');
+const userAdmin = require('../api/user-admin');
+const libLogin = require('../api/library-login');
+
+// 가짜 DB: users 표 + auth_* DB 함수 흉내 (비밀번호는 'H:' 접두사를 붙여 "암호화"한 것으로 취급)
+function fakeDb(initial) {
+  const users = initial.map(u => Object.assign({ dept: '', status: 'active', role: 'user', pw: '', pw_hash: '' }, u));
+  const calls = [];
+  const match = (row, [col, op, val]) => op === 'eq' ? row[col] === val : op === 'in' ? val.includes(row[col]) : false;
+  const db = {
+    users, calls,
+    async rpc(fn, args) {
+      calls.push(['rpc', fn]);
+      if (fn === 'auth_login') {
+        const u = users.find(x => x.id === args.p_id);
+        if (!u || !args.p_pw) return null;
+        if (u.pw_hash && u.pw_hash === 'H:' + args.p_pw) return { id: u.id, name: u.name, dept: u.dept, role: u.role, status: u.status };
+        if (u.pw && u.pw === args.p_pw) { u.pw_hash = 'H:' + args.p_pw; return { id: u.id, name: u.name, dept: u.dept, role: u.role, status: u.status }; }
+        return null;
+      }
+      if (fn === 'auth_set_password') { const u = users.find(x => x.id === args.p_id); if (!u) return false; u.pw_hash = 'H:' + args.p_pw; u.pw = ''; return true; }
+      if (fn === 'auth_create_users') {
+        const out = [];
+        for (const r of args.p_rows) if (!users.find(x => x.id === r.id)) { users.push({ id: r.id, name: r.name, dept: r.dept || '', role: r.role === 'admin' ? 'admin' : 'user', status: 'active', pw: '', pw_hash: 'H:' + r.pw }); out.push(r.id); }
+        return out;
+      }
+      throw new Error('unknown rpc ' + fn);
+    },
+    async select(table, { filters = [], limit } = {}) { return users.filter(r => filters.every(f => match(r, f))).slice(0, limit || 1e9).map(r => Object.assign({}, r)); },
+    async update(table, filters, patch) { const rows = users.filter(r => filters.every(f => match(r, f))); rows.forEach(r => Object.assign(r, patch)); return rows.map(r => Object.assign({}, r)); },
+    async remove(table, filters) { const rows = users.filter(r => filters.every(f => match(r, f))); rows.forEach(r => users.splice(users.indexOf(r), 1)); return rows; },
+  };
+  return db;
+}
+const base = () => fakeDb([
+  { id: 'admin', name: '최종관리자', role: 'admin', pw: '1234' },
+  { id: 'adm2', name: '관리자2', role: 'admin', pw_hash: 'H:pw2' },
+  { id: 'u1', name: '사용자', dept: '지국', pw_hash: 'H:pw1' },
+  { id: 'old', name: '옛비번', pw: 'legacy' },
+  { id: 'off', name: '비활성', status: 'inactive', pw_hash: 'H:pw' },
+]);
+const req = (ip = '1.1.1.1') => ({ headers: { 'x-forwarded-for': ip } });
+const L = (db, id, pw, ip) => auth.login(db, { id, pw }, req(ip), { failDelayMs: 0 });
+const rejects = (p, status) => assert.rejects(p, e => e.status === status);
+
+test('로그인: 암호화된 비밀번호로 성공하고 응답에 비밀번호가 없다', async () => {
+  const db = base();
+  const r = await L(db, 'u1', 'pw1');
+  assert.deepEqual(r.user, { id: 'u1', name: '사용자', dept: '지국', role: 'user', status: 'active' });
+  assert.ok(!JSON.stringify(r).includes('pw1'));
+  assert.equal(verifyToken(r.token).uid, 'u1');
+});
+test('로그인: 아직 평문인 계정도 로그인되고 그때 암호화 값이 생긴다', async () => {
+  const db = base();
+  await L(db, 'old', 'legacy');
+  assert.equal(db.users.find(u => u.id === 'old').pw_hash, 'H:legacy');
+});
+test('로그인: 틀린 비밀번호·없는 아이디는 401, 비활성은 403, 빈 값은 400', async () => {
+  const db = base();
+  await rejects(L(db, 'u1', 'nope'), 401);
+  await rejects(L(db, 'ghost', 'x'), 401);
+  await rejects(L(db, 'off', 'pw'), 403);
+  await rejects(L(db, '', ''), 400);
+});
+test('로그인: 8번 틀리면 잠시 막힌다 (다른 IP는 영향 없음)', async () => {
+  const db = base(); auth._fails.clear();
+  for (let i = 0; i < 8; i++) await rejects(L(db, 'u1', 'bad' + i, '9.9.9.9'), 401);
+  await rejects(L(db, 'u1', 'pw1', '9.9.9.9'), 429);
+  assert.equal((await L(db, 'u1', 'pw1', '8.8.8.8')).user.id, 'u1');
+});
+test('/api/auth-login 은 마지막 로그인 시각을 기록하고, 자료실 로그인은 같은 확인을 쓴다', async () => {
+  const db = base(); auth._fails.clear();
+  const r = await authLogin.run({ body: { id: 'u1', pw: 'pw1' }, db, req: req('2.2.2.2') });
+  assert.ok(db.users.find(u => u.id === 'u1').last_login);
+  assert.equal(r.user.dept, '지국');
+  const l = await libLogin.run({ body: { id: 'u1', pw: 'pw1' }, db, req: req('2.2.2.3') });
+  assert.deepEqual(Object.keys(l.user).sort(), ['id', 'name', 'role']);
+});
+test('세션 복원: 활성 계정만, 비활성·삭제된 계정은 401', async () => {
+  const db = base();
+  assert.equal((await authSession.run({ user: { id: 'u1' }, db })).user.name, '사용자');
+  await rejects(authSession.run({ user: { id: 'off' }, db }), 401);
+  await rejects(authSession.run({ user: { id: 'ghost' }, db }), 401);
+});
+test('비밀번호 변경: 현재 비밀번호를 확인하고, 새 값은 암호화 저장, 평문은 비운다', async () => {
+  const db = base(); auth._fails.clear();
+  await rejects(authPassword.run({ body: { current: 'zzz', next: 'newpass' }, user: { id: 'u1' }, db, req: req('3.3.3.3') }), 403);
+  await rejects(authPassword.run({ body: { current: 'pw1', next: 'abc' }, user: { id: 'u1' }, db, req: req() }), 400);
+  await rejects(authPassword.run({ body: { current: 'pw1', next: 'pw1' }, user: { id: 'u1' }, db, req: req() }), 400);
+  await authPassword.run({ body: { current: 'pw1', next: 'newpass' }, user: { id: 'u1' }, db, req: req() });
+  assert.equal(db.users.find(u => u.id === 'u1').pw_hash, 'H:newpass');
+  assert.equal((await L(db, 'u1', 'newpass')).user.id, 'u1');
+});
+
+// ── 회원 관리 ──
+const A = { id: 'admin', role: 'admin' }, A2 = { id: 'adm2', role: 'admin' };
+const U = (op, user, extra) => userAdmin.run({ db: extra.db, user, body: Object.assign({ op }, extra.body) });
+
+test('회원 관리: 알 수 없는 요청은 400', async () => { await rejects(userAdmin.run({ db: base(), user: A, body: { op: 'drop' } }), 400); });
+test('계정 만들기: 일반 회원 등록, 중복은 건너뜀, 관리자 권한은 최종관리자만', async () => {
+  const db = base();
+  const r = await U('create', A2, { db, body: { users: [{ id: 'n1', pw: '1234', name: '신규', dept: '지국' }, { id: 'u1', pw: '1234', name: '중복' }] } });
+  assert.deepEqual(r.inserted, ['n1']); assert.deepEqual(r.skipped, ['u1']);
+  assert.equal(db.users.find(u => u.id === 'n1').pw, '');
+  await rejects(U('create', A2, { db, body: { users: [{ id: 'n2', pw: '1', name: 'x', role: 'admin' }] } }), 403);
+  assert.ok((await U('create', A, { db, body: { users: [{ id: 'n3', pw: '1', name: 'x', role: 'admin' }] } })).inserted.includes('n3'));
+  await rejects(U('create', A, { db, body: { users: [{ id: 'a b', pw: '1', name: 'x' }] } }), 400);
+  await rejects(U('create', A, { db, body: { users: [{ id: 'dup', pw: '1', name: 'x' }, { id: 'dup', pw: '1', name: 'y' }] } }), 400);
+  await rejects(U('create', A, { db, body: { users: Array.from({ length: 201 }, (_, i) => ({ id: 'x' + i, pw: '1', name: 'n' })) } }), 400);
+});
+test('회원 수정: 일반 관리자는 일반 회원만, 관리자 계정·권한 부여는 최종관리자만', async () => {
+  const db = base();
+  await U('update', A2, { db, body: { id: 'u1', changes: { name: '새이름', dept: '본사', pw: 'abcd' } } });
+  assert.equal(db.users.find(u => u.id === 'u1').name, '새이름'); assert.equal(db.users.find(u => u.id === 'u1').pw_hash, 'H:abcd');
+  await rejects(U('update', A2, { db, body: { id: 'u1', changes: { role: 'admin' } } }), 403);
+  await rejects(U('update', A2, { db, body: { id: 'admin', changes: { name: 'x' } } }), 403);
+  await rejects(U('update', A2, { db, body: { id: 'adm2x', changes: { name: 'x' } } }), 404);
+  await U('update', A, { db, body: { id: 'u1', changes: { role: 'admin' } } });
+  assert.equal(db.users.find(u => u.id === 'u1').role, 'admin');
+  await rejects(U('update', A2, { db, body: { id: 'u1', changes: { name: '타관리자수정' } } }), 403);   // 이제 관리자 계정
+  await rejects(U('update', A, { db, body: { id: 'admin', changes: { role: 'user' } } }), 403);          // 본인 권한 변경 불가
+  await rejects(U('update', A, { db, body: { id: 'admin', changes: { status: 'inactive' } } }), 403);
+  await rejects(U('update', A, { db, body: { id: 'old', changes: { pw: 'abc' } } }), 400);               // 4자 미만
+});
+test('회원 수정: 아이디 바꾸기 (중복·최종관리자 아이디는 거절)', async () => {
+  const db = base();
+  const r = await U('update', A, { db, body: { id: 'old', changes: { newId: 'renamed' } } });
+  assert.equal(r.id, 'renamed'); assert.ok(db.users.find(u => u.id === 'renamed'));
+  await rejects(U('update', A, { db, body: { id: 'renamed', changes: { newId: 'u1' } } }), 409);
+  await rejects(U('update', A, { db, body: { id: 'renamed', changes: { newId: 'admin' } } }), 403);
+  await rejects(U('update', A, { db, body: { id: 'admin', changes: { newId: 'boss' } } }), 403);
+});
+test('삭제·상태 일괄: 본인/최종관리자 보호, 일반 관리자는 관리자 계정을 못 건드림', async () => {
+  const db = base();
+  await rejects(U('delete', A, { db, body: { ids: ['admin'] } }), 403);
+  await rejects(U('delete', A2, { db, body: { ids: ['u1', 'adm2'] } }), 403);
+  await rejects(U('delete', A2, { db, body: { ids: ['admin'] } }), 403);
+  await rejects(U('status', A2, { db, body: { ids: ['u1', 'adm2'], status: 'inactive' } }), 403);
+  assert.equal((await U('status', A2, { db, body: { ids: ['u1', 'old'], status: 'inactive' } })).changed, 2);
+  assert.equal(db.users.find(u => u.id === 'u1').status, 'inactive');
+  assert.equal((await U('delete', A2, { db, body: { ids: ['u1', 'old'] } })).deleted, 2);
+  assert.ok(!db.users.find(u => u.id === 'u1'));
+  await rejects(U('status', A, { db, body: { ids: ['u1'], status: 'weird' } }), 400);
+  await rejects(U('delete', A, { db, body: { ids: [] } }), 400);
+});
+
+// ── 자료실 전용 그룹: 기존 그룹 회원을 한 번 복사 ──
+const libAdmin = require('../api/library-admin');
+const GID = '11111111-1111-4111-8111-111111111111';
+function copyDb({ baseMembers, libMembers }) {
+  const lib = libMembers.map(u => ({ group_id: GID, user_id: u })), inserted = [];
+  return {
+    inserted,
+    async select(table, { filters = [] } = {}) {
+      if (table === 'library_groups') return filters.some(f => f[2] === GID) ? [{ id: GID }] : [];
+      if (table === 'groups') return filters.some(f => f[2] === 'g1') ? [{ id: 'g1' }] : [];
+      return [];
+    },
+    async selectAll(table) {
+      if (table === 'group_members') return baseMembers.map(u => ({ user_id: u }));
+      if (table === 'library_group_members') return lib.map(r => ({ user_id: r.user_id }));
+      return [];
+    },
+    async insert(table, rows) { inserted.push(...rows); return rows; },
+  };
+}
+test('기존 그룹 회원 복사: 이미 있는 회원은 건너뛰고 나머지만 자료실 그룹에 넣는다', async () => {
+  const db = copyDb({ baseMembers: ['a', 'b', 'c', 'a'], libMembers: ['b'] });
+  const r = await libAdmin.actions['group.copyFrom']({ db, body: { groupId: GID, baseGroupId: 'g1' } });
+  assert.equal(r.added, 2);
+  assert.deepEqual(db.inserted.map(x => x.user_id).sort(), ['a', 'c']);
+  assert.ok(db.inserted.every(x => x.group_id === GID));
+});
+test('기존 그룹 회원 복사: 없는 그룹·잘못된 값은 거절', async () => {
+  const db = copyDb({ baseMembers: ['a'], libMembers: [] });
+  await rejects(libAdmin.actions['group.copyFrom']({ db, body: { groupId: GID, baseGroupId: 'nope' } }), 404);
+  await rejects(libAdmin.actions['group.copyFrom']({ db, body: { groupId: GID, baseGroupId: '' } }), 400);
+  await rejects(libAdmin.actions['group.copyFrom']({ db, body: { groupId: 'x', baseGroupId: 'g1' } }), 400);
+});
+test('허용 대상에 기존 그룹(group)을 넣으면 거절된다', async () => {
+  const db = { async update() { return [{ id: 1 }]; }, async select() { return []; } };
+  await rejects(libAdmin.actions['access.set']({ db, body: { targetType: 'category', targetId: GID, visibility: 'restricted', subjects: [{ type: 'group', id: 'g1' }] } }), 400);
+});

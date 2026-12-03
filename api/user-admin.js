@@ -52,16 +52,20 @@ const ops = {
     const list = Array.isArray(body.users) ? body.users : [];
     if (!list.length) throw new HttpError(400, '등록할 회원이 없습니다.');
     if (list.length > MAX_CREATE) throw new HttpError(400, '한 번에 ' + MAX_CREATE + '명까지 등록할 수 있습니다.');
-    const rows = list.map(u => {
+    // 형식이 틀린 줄은 건너뛰고(invalid) 나머지를 저장한다. 권한(관리자 지정)을 어기면 전체를 거절한다.
+    const rows = [], invalid = [], seen = new Set();
+    for (const u of list) {
       const role = u && u.role === 'admin' ? 'admin' : 'user';
       if (role === 'admin' && user.id !== SUPER_ADMIN_ID) throw new HttpError(403, '관리자 권한은 최종관리자(admin)만 줄 수 있습니다.');
-      return { id: needId(u && u.id), pw: pwOk(u && u.pw), name: str(u && u.name, 100, '이름'), dept: str(u && u.dept, 200, '소속', true), role };
-    });
-    const ids = rows.map(r => r.id);
-    if (new Set(ids).size !== ids.length) throw new HttpError(400, '같은 아이디가 여러 번 들어 있습니다.');
-    const inserted = (await db.rpc('auth_create_users', { p_rows: rows })) || [];
+      try {
+        const row = { id: needId(u && u.id), pw: pwOk(u && u.pw), name: str(u && u.name, 100, '이름'), dept: str(u && u.dept, 200, '소속', true), role };
+        if (seen.has(row.id)) { invalid.push(row.id); continue; }
+        seen.add(row.id); rows.push(row);
+      } catch (e) { if (!(e instanceof HttpError)) throw e; invalid.push(String(u && u.id || '')); }
+    }
+    const inserted = rows.length ? ((await db.rpc('auth_create_users', { p_rows: rows })) || []) : [];
     const got = new Set(inserted);
-    return { ok: true, inserted, skipped: ids.filter(i => !got.has(i)) };
+    return { ok: true, inserted, skipped: rows.map(r => r.id).filter(i => !got.has(i)), invalid };
   },
 
   async update({ db, user, body }) {

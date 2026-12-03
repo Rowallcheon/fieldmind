@@ -1,6 +1,7 @@
 // 문서 사진 기능 브라우저 시험 (실제 Supabase 없이: 가짜 저장소/DB/Gemini 응답 사용)
 // 실행: node tests/doc-images/e2e.js   (Playwright + Chromium 필요)
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib');
+const authStub = require('../_helpers/auth-stub'), AUTH_STATE = { calls: [], tokenMap: { admin: 'TOK-ADMIN', u1: 'TOK-USER' } };
 let chromium; try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
 const PORT = 54340, BASE = 'http://127.0.0.1:' + PORT;
 const INDEX = path.join(__dirname, '..', '..', 'index.html');
@@ -92,7 +93,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   let geminiReq = null, geminiReply = '';
   await page.route('**/*', async r => {
     const u = r.request().url();
-    if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
+    if (authStub.match(u)) return authStub.handle(r, FIXTURE, AUTH_STATE); if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
     if (u.includes('generativelanguage.googleapis.com')) { geminiReq = JSON.parse(r.request().postData()); return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: geminiReply }] } }] }) }); }
     if (HAVE_LIBS && u.includes('/xlsx/0.18.5/xlsx.full.min.js')) return r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, 'vendor', 'xlsx.full.min.js')) });
     if (HAVE_LIBS && u.includes('/jszip/3.10.1/jszip.min.js')) return r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, 'vendor', 'jszip.min.js')) });

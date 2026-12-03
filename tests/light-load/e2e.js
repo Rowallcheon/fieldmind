@@ -1,6 +1,7 @@
 // 가볍게 불러오기 시험: 앱을 열 때·로그인할 때 필요한 자료만 받고, 문서 본문은 답변에 필요할 때만 받는지 (가짜 DB/Gemini)
 // 실행: node tests/light-load/e2e.js   (Playwright + Chromium 필요)
 const http = require('http'), fs = require('fs'), path = require('path');
+const authStub = require('../_helpers/auth-stub'), AUTH_STATE = { calls: [] };
 let chromium; try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
 const PORT = 54346, BASE = 'http://127.0.0.1:' + PORT, INDEX = path.join(__dirname, '..', '..', 'index.html');
 const srv = http.createServer((req, res) => { if (req.url.split('?')[0] === '/') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.end(fs.readFileSync(INDEX)); } res.statusCode = 404; res.end(); });
@@ -46,10 +47,10 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   const browser = await chromium.launch();
   const mkPage = async () => {
     const page = await (await browser.newContext({ viewport: { width: 1200, height: 1000 } })).newPage();
-    const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|boom/.test(m.text())) errs.push('console: ' + m.text()); });
+    const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|boom|로그인 실패\(서버\)/.test(m.text())) errs.push('console: ' + m.text()); });
     page.gem = { reqs: [], mode: 'answer' };
     await page.route('**/*', r => { const u = r.request().url();
-      if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
+      if (authStub.match(u)) return authStub.handle(r, FIXTURE, AUTH_STATE); if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
       if (u.includes('generativelanguage.googleapis.com')) { const body = JSON.parse(r.request().postData()); page.gem.reqs.push(body);
         const route = body.generationConfig && body.generationConfig.responseMimeType === 'application/json';
         const text = route ? JSON.stringify({ action: 'select', docs: [2], compare: false }) : '답변입니다.\n[[참조: 1]]';
@@ -71,7 +72,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   await login(a, 'u1'); await a.waitForSelector('#screen-chat.active', { timeout: 15000 });
   r = await reqs(a);
   const byT = t => r.filter(x => x.t === t);
-  ok(byT('users').length === 1 && byT('users')[0].eq.some(e => e[0] === 'id' && e[1] === 'u1'), '회원은 그 사람 한 명만 조회한다 (전체 목록을 받지 않음)');
+  ok(byT('users').length === 0 && AUTH_STATE.calls.some(c => c.name === 'auth-login' && c.body.id === 'u1'), '로그인은 서버(/api/auth-login)가 확인하고, 화면은 회원 표를 읽지 않는다 (비밀번호도 받지 않음)');
   ok(byT('group_members').every(x => x.eq.some(e => e[0] === 'user_id')) && byT('documents').length >= 1 && byT('documents').every(x => !/content/.test(x.sel) && x.inCols.includes('model_id')), '내 그룹의 문서는 제목 정보만 받는다 (본문 content는 요청하지 않음)');
   ok(byT('chat_logs').length === 0 && byT('inquiries').every(x => x.eq.some(e => e[0] === 'user_id' && e[1] === 'u1')), '대화 기록 전체는 받지 않고, 문의는 내 것만 받는다');
   const st = await a.evaluate(() => ({ users: users.length, prods: products.map(p => p.name), docs: products.flatMap(p => p.models.flatMap(m => m.docs.map(d => d.title + ':' + (d.content === undefined ? 'U' : 'C')))), inq: inquiries.map(i => i.id), logs: chatLogs.length, grp: groups.map(g => g.name) }));
@@ -125,6 +126,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   await ad.evaluate(() => window.__reqs.length = 0);
   await login(ad, 'admin'); await ad.waitForSelector('#screen-admin.active', { timeout: 15000 });
   const adm = await ad.evaluate(() => ({ users: users.length, docs: products.flatMap(p => p.models.flatMap(m => m.docs)).length, withC: products.flatMap(p => p.models.flatMap(m => m.docs)).every(d => d.content !== undefined), logs: chatLogs.length, grp: groups.length }));
+  const admUsersReq = (await reqs(ad)).filter(x => x.t === 'users');
+  ok(admUsersReq.length >= 1 && admUsersReq.every(x => x.sel === 'id,name,dept,role,status,created_at,last_login' && !/pw/.test(x.sel)), '관리자가 회원 목록을 읽을 때도 비밀번호 열(pw, pw_hash)은 요청하지 않는다');
   ok(adm.users === 6 && adm.docs === 165 && adm.withC && adm.logs === 1 && adm.grp === 3, '관리자는 예전처럼 전체(회원·문서 본문·기록·그룹)를 받는다: ' + JSON.stringify(adm));
   const w = await mkPage(); await w.goto(BASE + '/'); await w.waitForFunction(() => document.body.classList.contains('app-ready'), null, { timeout: 15000 });
   await login(w, 'u1', 'wrong');
@@ -133,16 +136,16 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   await w.fill('#login-id', 'u6'); await w.fill('#login-pw', '1234'); await w.click('.login-btn');
   await w.waitForFunction(() => /비활성/.test(document.getElementById('login-error').textContent), null, { timeout: 8000 });
   ok(true, '비활성 계정은 안내가 나온다');
-  await w.evaluate(() => { window.__fail.users = 3; document.getElementById('login-error').style.display = 'none'; });
+  AUTH_STATE.failures = { 'auth-login': 3 }; await w.evaluate(() => { document.getElementById('login-error').style.display = 'none'; });
   await w.fill('#login-id', 'u1'); await w.fill('#login-pw', '1234'); await w.click('.login-btn');
   await w.waitForFunction(() => /접속이 몰려/.test(document.getElementById('login-error').textContent), null, { timeout: 15000 });
-  ok(await w.evaluate(() => !currentUser) && (await w.evaluate(() => window.__fail.users)) === 0, '서버가 계속 오류를 내면 3번 다시 시도한 뒤 "접속이 몰려" 안내를 보여 주고 로그인하지 않는다');
+  ok(await w.evaluate(() => !currentUser) && AUTH_STATE.failures['auth-login'] === 0, '서버가 계속 오류를 내면 3번 다시 시도한 뒤 "접속이 몰려" 안내를 보여 주고 로그인하지 않는다');
   await w.click('.login-btn'); await w.waitForSelector('#screen-chat.active', { timeout: 15000 });
   ok(true, '잠시 뒤 다시 누르면 정상으로 로그인된다');
   await w.evaluate(() => window.__reqs.length = 0);
   await w.reload(); await w.waitForSelector('#screen-chat.active', { timeout: 15000 });
   r = await reqs(w);
-  ok(r.filter(x => x.t === 'users').length === 1 && r.filter(x => x.t === 'users')[0].eq.some(e => e[0] === 'id' && e[1] === 'u1') && r.every(x => x.t !== 'chat_logs'), '새로고침해도 내 정보만 다시 읽어 로그인이 이어진다');
+  ok(AUTH_STATE.calls.some(c => c.name === 'auth-session' && c.as === 'u1') && r.every(x => x.t !== 'chat_logs' && x.t !== 'users'), '새로고침하면 서버(/api/auth-session)로 확인하고 내 자료만 읽어 로그인이 이어진다 (회원 표는 읽지 않음)');
   ok([a, f, s, big, ad, w].every(p => p.errs.length === 0), '페이지 오류 없음' + [a, f, s, big, ad, w].map(p => p.errs.join('|')).filter(Boolean).join(' / '));
   await browser.close(); srv.close();
   console.log('\n통과 ' + pass + ' / 실패 ' + fail); process.exit(fail ? 1 : 0);

@@ -1,6 +1,7 @@
 // 문서 관리: 체크박스로 고른 문서를 다른 제품군의 모델로 이동·복사 브라우저 시험 (가짜 DB 사용)
 // 실행: node tests/doc-move/e2e.js   (Playwright + Chromium 필요)
 const http = require('http'), fs = require('fs'), path = require('path');
+const authStub = require('../_helpers/auth-stub'), AUTH_STATE = { calls: [] };
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 let chromium; try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
 const PORT = 54341, BASE = 'http://127.0.0.1:' + PORT, INDEX = path.join(__dirname, '..', '..', 'index.html');
@@ -38,7 +39,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   const page = await (await browser.newContext({ viewport: { width: 1200, height: 1500 } })).newPage();
   const errs = []; page.on('pageerror', e => errs.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errs.push('console: ' + m.text()); });
-  await page.route('**/*', r => { const u = r.request().url(); if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB }); if (u.startsWith(BASE) || u.startsWith('data:') || u.startsWith('blob:')) return r.continue(); return r.abort(); });
+  await page.route('**/*', r => { const u = r.request().url(); if (authStub.match(u)) return authStub.handle(r, FIXTURE, AUTH_STATE); if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB }); if (u.startsWith(BASE) || u.startsWith('data:') || u.startsWith('blob:')) return r.continue(); return r.abort(); });
   const writes = () => page.evaluate(() => window.__writes.slice());
   const clearW = () => page.evaluate(() => { window.__writes.length = 0; });
   const counts = () => page.evaluate(() => products.map(p => p.name + ':' + p.models.map(m => m.name + '(' + m.docs.map(d => d.title).join('/') + ')').join(',')).join('|'));

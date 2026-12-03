@@ -1360,7 +1360,6 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
   <div class="la-note" id="laa-sub"></div>
   <div class="la-radio" id="laa-vis"></div>
   <div id="laa-subjects" style="display:none;">
-    <div class="form-label">기존 그룹 (챗봇과 같은 그룹)</div><div class="la-pick" id="laa-base"></div>
     <div class="form-label">자료실 전용 그룹</div><div class="la-pick" id="laa-lib"></div>
     <div class="form-label">개인</div><input class="form-input" id="laa-q" placeholder="이름 · 아이디 · 소속 검색" oninput="laaFilter()" autocomplete="off">
     <div class="la-pick" id="laa-users"></div>
@@ -1371,7 +1370,8 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
   <div class="modal-title" id="lam-title">구성원</div>
   <input class="form-input" id="lam-q" placeholder="이름 · 아이디 · 소속 검색" oninput="lamFilter()" autocomplete="off">
   <div style="display:flex;gap:6px;margin:8px 0 0;"><button type="button" class="btn btn-ghost btn-sm" onclick="lamAll(true)">보이는 항목 모두 선택</button><button type="button" class="btn btn-ghost btn-sm" onclick="lamAll(false)">보이는 항목 모두 해제</button><span class="la-note" id="lam-count" style="margin:6px 0 0 auto;"></span></div>
-  <div class="la-pick" id="lam-list" style="max-height:320px;"></div>
+  <div style="display:flex;gap:6px;align-items:center;margin:8px 0 0;flex-wrap:wrap;"><select class="form-input" id="lam-base" style="max-width:220px;"></select><button type="button" class="btn btn-ghost btn-sm" id="lam-copy-btn" onclick="lamCopy()">기존 그룹 회원 가져오기</button><span class="la-note" style="margin:0;">한 번 복사한 뒤에는 따로 관리됩니다 (저장 전에 선택한 항목은 먼저 저장됩니다)</span></div>
+  <div class="la-pick" id="lam-list" style="max-height:320px;margin-top:8px;"></div>
   <div class="modal-actions"><button type="button" class="btn btn-ghost" onclick="closeModal('modal-la-members')">취소</button><button type="button" class="btn btn-primary" onclick="lamSave()">저장</button></div>
 </div></div>
 
@@ -1637,10 +1637,10 @@ async function dbQ(table, sel) {
   return res.data || [];
 }
 /* 한 번에 1000줄까지만 돌려주는 서버 제한 때문에, 1000줄이 넘는 표(회원·그룹 회원·대화 로그)는 나눠서 끝까지 읽는다. 정렬 기준이 있어야 빠짐·중복이 없다. */
-async function dbQAll(table, orderCols) {
+async function dbQAll(table, orderCols, sel) {
   const PAGE = 1000, out = [];
   for (let from = 0; ; from += PAGE) {
-    const res = await withBusy(function(){ let q = sb.from(table).select('*'); orderCols.forEach(function(c){ q = q.order(c); }); return q.range(from, from + PAGE - 1); });
+    const res = await withBusy(function(){ let q = sb.from(table).select(sel || '*'); orderCols.forEach(function(c){ q = q.order(c); }); return q.range(from, from + PAGE - 1); });
     if (res.error) { console.error(table, res.error); return out; }
     const rows = res.data || [];
     for (let i = 0; i < rows.length; i++) out.push(rows[i]);
@@ -1697,6 +1697,7 @@ async function dbQPagedFx(table, sel, orderCols, fn){
   }
   return out;
 }
+const USER_COLS = 'id,name,dept,role,status,created_at,last_login';   // 회원 표에서 읽을 수 있는 열 (비밀번호 열 제외)
 const DOC_LIGHT_COLS = 'id,model_id,title,cat,enabled,created_at';      // 문서 본문(content)은 빼고 읽는다
 const DOC_FETCH = new Map();                                            // 문서 id → 본문을 가져오는 중인 요청 (같은 문서를 두 번 요청하지 않음)
 // 본문이 아직 없는 문서(content가 undefined)의 본문을 20건씩 가져와 채운다. 이미 있으면 아무것도 하지 않는다.
@@ -1743,10 +1744,41 @@ function mapInquiry(i){
   return { id: i.id, userId: i.user_id, name: i.name, title: i.title, body: i.body, pw: i.pw,
     answer: i.answer||'', answerDate: i.answer_date||'', read: i.is_read||false, date: (i.created_at||'').slice(0,10) };
 }
-// 그 사람 한 명의 정보만 가져온다 (pw를 주면 비밀번호까지 맞는지 확인). 없으면 null, 서버 오류면 오류를 던진다.
-async function fetchUserRow(id, pw){
-  const rows = await dbQFx('users', '*', function(q){ q = q.eq('id', id); if(pw != null) q = q.eq('pw', pw); return q.limit(1); });
-  return rows.find(function(r){ return r.id === id && (pw == null || r.pw === pw); }) || null;
+// 관리자 회원 관리는 서버 함수(/api/user-admin)가 대신한다 — 브라우저는 회원 표를 직접 고치지 못한다.
+async function userAdminApi(op, payload){ return libApi('user-admin', Object.assign({op: op}, payload || {})); }
+// 계정 여러 건 만들기: 100건씩 나누어 보내고, 저장된 것만 돌려준다 (서버가 형식이 틀린 줄·이미 있는 아이디는 건너뜀)
+async function userCreateBatch(rows, onStep){
+  const done = [], CH = 100;
+  for(let i = 0; i < rows.length; i += CH){
+    const part = rows.slice(i, i + CH);
+    try{
+      const r = await withRetry(function(){ return userAdminApi('create', {users: part.map(function(u){ return {id: u.id, pw: u.pw, name: u.name, dept: u.dept, role: u.role}; })}); });
+      const got = new Set(r.inserted || []);
+      part.forEach(function(u){ if(got.has(u.id)) done.push(u); });
+    }catch(e){ console.error('계정 등록 실패:', e); if(e.status === 403){ throw e; } }
+    if(onStep) onStep(Math.min(i + CH, rows.length), rows.length);
+  }
+  return done;
+}
+// 상태 바꾸기·삭제 여러 건 (200명씩)
+async function userBulkApi(op, ids, extra){
+  let n = 0;
+  for(let i = 0; i < ids.length; i += 200){
+    const r = await userAdminApi(op, Object.assign({ids: ids.slice(i, i + 200)}, extra || {}));
+    n += (op === 'delete' ? r.deleted : r.changed) || 0;
+  }
+  return n;
+}
+// 서버에서 로그인 확인 (비밀번호는 서버/DB 안에서만 비교한다). 성공하면 {ok:true, token, user}, 서버가 거절하면 {ok:false, status, error}.
+// 네트워크 오류·서버 오류(5xx)는 몇 번 다시 시도한 뒤 오류를 던진다.
+async function authLogin(id, pw){
+  return withRetry(async function(){
+    const res = await fetch('/api/auth-login', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: id, pw: pw})});
+    let j = {}; try{ j = await res.json(); }catch(e){}
+    if(res.ok && j.token && j.user) return {ok: true, token: j.token, user: j.user};
+    if(res.status >= 500 || res.status === 404) throw new Error('서버 오류 ' + res.status);
+    return {ok: false, status: res.status, error: j.error || ''};
+  });
 }
 // 일반 사용자: 내 그룹 → 허용된 제품군 → 그 제품군의 모델·문서 제목만
 async function loadUserData(u){
@@ -1883,7 +1915,7 @@ async function loadAllData(opts) {
   var quiet = !!(opts && opts.quiet);
   if (!quiet) showLoadingOverlay(true);
   try {
-    users = await dbQAll('users', ['id']);
+    users = await dbQAll('users', ['id'], USER_COLS);      // 비밀번호 열(pw, pw_hash)은 읽지 않는다
     var nRows = await dbQ('notices');
     notices = nRows.map(mapNotice);
     var iqRows = await dbQ('inquiries');
@@ -2414,21 +2446,21 @@ async function _doLogin(){
   const remember=document.getElementById('remember-me')?.checked;
   if(remember){ localStorage.setItem('saved_id',id); localStorage.setItem('saved_pw',pw); localStorage.setItem('remember','1'); }
   else { localStorage.removeItem('saved_id'); localStorage.removeItem('saved_pw'); localStorage.setItem('remember','0'); }
-  // DB에서 인증 — 이 사람 한 명의 정보만 조회한다 (전체 회원 목록은 내려받지 않음)
-  let u=null;
-  try{ u=await fetchUserRow(id,pw); }
-  catch(e){ console.error('로그인 조회 실패:',e); err.style.display='block';err.textContent='접속이 몰려 잠시 느립니다. 잠시 후 다시 시도해 주세요.';loginShake();return; }
-  if(!u){err.style.display='block';err.textContent='아이디 또는 비밀번호가 올바르지 않습니다.';loginShake();return;}
-  if(u.status==='inactive'){err.style.display='block';err.textContent='비활성화된 계정입니다.';loginShake();return;}
+  // 서버에서 인증 — 비밀번호는 서버(DB 함수)가 암호화된 값과 비교한다. 이 화면은 비밀번호를 받아 오지도, 비교하지도 않는다.
+  let lr=null;
+  try{ lr=await authLogin(id,pw); }
+  catch(e){ console.error('로그인 실패(서버):',e); err.style.display='block';err.textContent='접속이 몰려 잠시 느립니다. 잠시 후 다시 시도해 주세요.';loginShake();return; }
+  if(!lr.ok){
+    err.style.display='block';
+    err.textContent=lr.status===403?'비활성화된 계정입니다.':lr.status===429?(lr.error||'로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.'):'아이디 또는 비밀번호가 올바르지 않습니다.';
+    loginShake();return;
+  }
+  let u=lr.user;
   showLoadingOverlay(true);
   try{ u=await loadSessionData(u); }                        // 관리자는 전체, 일반 사용자는 내 것만 불러온다
   catch(e){ console.error('자료 불러오기 실패:',e); await showLoadingOverlay(false); err.style.display='block';err.textContent='자료를 불러오지 못했습니다. 접속이 몰렸을 수 있어요. 잠시 후 다시 시도해 주세요.';loginShake();return; }
   currentUser=u;
-  libLogin(id,pw);   // 자료실 토큰 자동 발급 (뒤에서 실행, 실패해도 챗봇에는 영향 없음)
-  // 마지막 로그인 시각 기록 (실패해도 로그인 자체엔 영향 없도록 별도 처리)
-  const _loginTs = new Date().toISOString();
-  u.last_login = _loginTs;
-  dbUpd('users',{id:u.id},{last_login:_loginTs}).catch(function(e){ console.warn('last_login 업데이트 실패 (last_login 컬럼이 없을 수 있음):', e); });
+  libToken=lr.token; libLoginMsg=''; libLoginP=Promise.resolve();   // 같은 토큰으로 자료실도 쓴다 (마지막 로그인 시각은 서버가 기록)
   // 로그인 시 20건 초과 대화이력 자동 삭제
   sb.from('user_chat_logs').select('id,ts').eq('user_id',u.id).order('ts',{ascending:false}).then(res=>{
     const all = res.data||[];
@@ -2438,7 +2470,6 @@ async function _doLogin(){
     }
   });
   saveSession(u.id);
-  libLoginP.then(function(){ if(currentUser&&currentUser.id===u.id) saveSession(u.id); });   // 자료실 토큰이 도착하면 같이 보관
   enterApp(u);
   await showLoadingOverlay(false);
 }
@@ -2473,13 +2504,16 @@ async function restoreSession(){
   try{ ss=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null'); }catch(e){}
   if(!ss||!ss.id) return false;
   if(Date.now()-(ss.t||0)>SESSION_MAX_MS){ clearSession(); return false; }
-  let u=null;
-  try{ u=await fetchUserRow(ss.id); }
-  catch(e){ console.warn('로그인 복원: 서버 응답 없음(보관 정보는 그대로 둠):',e); return false; }
-  if(!u||u.status==='inactive'){ clearSession(); return false; }
+  if(!ss.tok){ clearSession(); return false; }               // 토큰이 없으면 서버가 확인할 수 없다 → 다시 로그인
+  libToken=ss.tok; libLoginP=null;
+  let rs=null;
+  try{ rs=await withRetry(async function(){ try{ return await libApi('auth-session'); }catch(e){ if(e.status===401) return {denied:true}; throw e; } }); }
+  catch(e){ console.warn('로그인 복원: 서버 응답 없음(보관 정보는 그대로 둠):',e); libToken=null; return false; }
+  let u=rs&&rs.user;
+  if(!u||u.id!==ss.id||u.status==='inactive'){ libToken=null; clearSession(); return false; }      // 만료·삭제·비활성 → 지움
   try{ u=await loadSessionData(u); }
-  catch(e){ console.warn('로그인 복원: 자료 불러오기 실패:',e); return false; }
-  currentUser=u; libToken=ss.tok||null; libLoginP=null;
+  catch(e){ console.warn('로그인 복원: 자료 불러오기 실패:',e); libToken=null; return false; }
+  currentUser=u; libLoginMsg='';
   enterApp(u);
   return true;
 }
@@ -2537,15 +2571,12 @@ async function changeMyPassword(){
   errEl.style.display='none';
 
   if(!current||!newPw||!confirm){ errEl.textContent='모든 항목을 입력해 주세요.'; errEl.style.display='block'; return; }
-  if(current !== currentUser.pw){ errEl.textContent='현재 비밀번호가 올바르지 않습니다.'; errEl.style.display='block'; return; }
   if(newPw.length < 4){ errEl.textContent='새 비밀번호는 4자 이상이어야 합니다.'; errEl.style.display='block'; return; }
   if(newPw !== confirm){ errEl.textContent='새 비밀번호가 일치하지 않습니다.'; errEl.style.display='block'; return; }
   if(newPw === current){ errEl.textContent='현재 비밀번호와 동일한 비밀번호입니다.'; errEl.style.display='block'; return; }
 
-  const ok = await dbUpd('users',{id:currentUser.id},{pw:newPw});
-  if(!ok){ errEl.textContent='변경 실패. 다시 시도해 주세요.'; errEl.style.display='block'; return; }
-
-  currentUser.pw = newPw;
+  try{ await libApi('auth-password',{current:current,next:newPw}); }                  // 현재 비밀번호 확인과 저장은 서버가 한다
+  catch(e){ errEl.textContent=e.message||'변경 실패. 다시 시도해 주세요.'; errEl.style.display='block'; return; }
   // 저장된 비번도 업데이트
   if(localStorage.getItem('remember')==='1') localStorage.setItem('saved_pw', newPw);
 
@@ -4869,9 +4900,11 @@ async function addUserSingle(){
   const role=document.getElementById('u-role').value;
   if(!id||!name||!dept||!pw){showToast('모든 항목을 입력하세요.','error');return;}
   if(users.find(u=>u.id===id)){showToast('이미 존재하는 아이디입니다.','error');return;}
-  const ok = await dbIns('users',{id,pw,name,dept,role,status:'active'});
-  if(!ok){showToast('DB 저장 실패','error');return;}
-  users.push({id,pw,name,dept,role,status:'active'});
+  let cr=null;
+  try{ cr=await userAdminApi('create',{users:[{id,pw,name,dept,role}]}); }
+  catch(e){ showToast(e.message||'DB 저장 실패','error'); return; }
+  if(!cr.inserted||!cr.inserted.includes(id)){ showToast('이미 존재하는 아이디입니다.','error'); return; }
+  users.push({id,name,dept,role,status:'active'});
 
   // 선택된 그룹에 바로 배정
   const checkedGroupIds = [...document.querySelectorAll('.u-grp-chk:checked')].map(el=>el.value);
@@ -5040,9 +5073,9 @@ async function submitCsv(){
     const have=new Set(users.map(u=>u.id)), seen=new Set(); const fresh=[], rowsOnce=[];
     csvPendingList.forEach(u=>{ if(seen.has(u.id)) return; seen.add(u.id); rowsOnce.push(u); if(!have.has(u.id)) fresh.push(u); });
     // 1) 새 계정 저장
-    const saved=await dbInsBatch('users',fresh.map(u=>({id:u.id,pw:u.pw,name:u.name,dept:u.dept,role:u.role,status:'active'})),step('계정 등록 중'));
+    const saved=await userCreateBatch(fresh,step('계정 등록 중'));
     const savedIds=new Set(saved.map(r=>r.id));
-    fresh.forEach(u=>{ if(savedIds.has(u.id)) users.push({id:u.id,pw:u.pw,name:u.name,dept:u.dept,role:u.role,status:'active'}); });
+    fresh.forEach(u=>{ if(savedIds.has(u.id)) users.push({id:u.id,name:u.name,dept:u.dept,role:u.role,status:'active'}); });
     const failed=fresh.length-saved.length;
     // 2) 그룹 배정 — 새 계정은 물론, 이미 있던 계정도 파일에 그룹이 적혀 있으면 배정한다
     const known=new Set(users.map(u=>u.id)), memberSet=new Map(groups.map(g=>[g.id,new Set(g.memberIds)]));
@@ -5369,26 +5402,34 @@ async function bulkGroupAction(groupId){
   if(document.getElementById('utab-group-body').style.display!=='none') renderGroupList();
 }
 
-function bulkActivate(){
+async function bulkActivate(){
   if(!checkedIds.size) return;
+  const ids=[...checkedIds];
+  try{ await userBulkApi('status',ids,{status:'active'}); }catch(e){ showToast(e.message||'DB 업데이트 실패','error'); return; }
   users.forEach(u=>{if(checkedIds.has(u.id)) u.status='active';});
-  showToast(`✅ ${checkedIds.size}명 활성화됨`,'success');
+  showToast(`✅ ${ids.length}명 활성화됨`,'success');
   checkedIds.clear(); renderUsers(); renderDash();
 }
 
-function bulkDeactivate(){
+async function bulkDeactivate(){
   if(!checkedIds.size) return;
-  users.forEach(u=>{if(checkedIds.has(u.id)&&u.id!==currentUser?.id) u.status='inactive';});
-  showToast(`⛔ ${checkedIds.size}명 비활성화됨`);
+  const ids=[...checkedIds].filter(id=>id!==currentUser?.id);      // 본인 계정은 제외
+  if(!ids.length){ showToast('본인 계정은 비활성화할 수 없습니다.','error'); return; }
+  try{ await userBulkApi('status',ids,{status:'inactive'}); }catch(e){ showToast(e.message||'DB 업데이트 실패','error'); return; }
+  const set=new Set(ids); users.forEach(u=>{if(set.has(u.id)) u.status='inactive';});
+  showToast(`⛔ ${ids.length}명 비활성화됨`);
   checkedIds.clear(); renderUsers(); renderDash();
 }
 
-function bulkDelete(){
+async function bulkDelete(){
   if(!checkedIds.size) return;
-  const cnt=checkedIds.size;
-  if(!confirm(`선택한 ${cnt}명을 삭제하시겠습니까?`)) return;
-  users=users.filter(u=>!checkedIds.has(u.id)||u.id===currentUser?.id);
-  showToast(`🗑️ ${cnt}명 삭제됨`,'success');
+  const ids=[...checkedIds].filter(id=>id!==currentUser?.id);      // 본인 계정은 제외
+  if(!ids.length){ showToast('본인 계정은 삭제할 수 없습니다.','error'); return; }
+  if(!confirm(`선택한 ${ids.length}명을 삭제하시겠습니까?`)) return;
+  try{ await userBulkApi('delete',ids); }catch(e){ showToast(e.message||'DB 삭제 실패','error'); return; }
+  const set=new Set(ids); users=users.filter(u=>!set.has(u.id));
+  groups.forEach(g=>{ g.memberIds=g.memberIds.filter(x=>!set.has(x)); });
+  showToast(`🗑️ ${ids.length}명 삭제됨`,'success');
   checkedIds.clear(); renderUsers(); renderDash();
 }
 
@@ -5506,16 +5547,21 @@ async function saveMember(){
     if(newRole !== 'admin'){ showToast('본인 권한을 변경할 수 없습니다.','error'); return; }
   }
 
+  if(newPw){
+    if(newPw !== newPwCfm){ showToast('새 비밀번호가 일치하지 않습니다.','error'); return; }
+    if(newPw.length < 4){ showToast('비밀번호는 4자 이상이어야 합니다.','error'); return; }
+  }
+  // 저장은 서버가 한다 (권한을 바꾸거나 관리자 계정을 고치는 것은 최종관리자만 가능). 실패하면 화면 데이터도 바꾸지 않는다.
+  const changes={name:newName,dept:newDept,role:newRole,status:newStatus};
+  if(newId !== u.id) changes.newId=newId;
+  if(newPw) changes.pw=newPw;
+  try{ await userAdminApi('update',{id:editMemberId,changes:changes}); }
+  catch(e){ showToast(e.message||'DB 업데이트 실패','error'); return; }
   u.name   = newName;
   u.id     = newId;
   u.dept   = newDept;
   u.role   = newRole;
   u.status = newStatus;
-  if(newPw){
-    if(newPw !== newPwCfm){ showToast('새 비밀번호가 일치하지 않습니다.','error'); return; }
-    if(newPw.length < 4){ showToast('비밀번호는 4자 이상이어야 합니다.','error'); return; }
-    u.pw = newPw;
-  }
 
   // 본인 아이디 변경 시 currentUser 동기화
   if(editMemberId === currentUser?.id){
@@ -5525,10 +5571,6 @@ async function saveMember(){
     document.getElementById('admin-avatar').textContent = newName[0];
   }
 
-  const changes={name:newName,id:newId,dept:newDept,role:newRole,status:newStatus};
-  if(newPw) changes.pw=newPw;   // 비밀번호도 DB에 저장해야 다른 기기에서 로그인됨
-  const ok=await dbUpd('users',{id:editMemberId},changes);
-  if(!ok){showToast('DB 업데이트 실패','error');return;}
   // 그룹 권한 반영: 체크한 그룹은 추가, 체크 해제한 그룹은 제거 (아이디를 바꿨으면 DB가 그룹 기록도 함께 옮기므로 화면 데이터도 맞춤)
   const oldId = editMemberId;
   if(newId !== oldId) groups.forEach(function(g){ g.memberIds = g.memberIds.map(function(x){ return x===oldId ? newId : x; }); });
@@ -5548,10 +5590,11 @@ async function saveMember(){
   else showToast('✅ 회원 정보가 수정되었습니다.'+(gAdd||gDel?' (그룹 권한: 추가 '+gAdd+'건 · 제거 '+gDel+'건)':''),'success');
 }
 
-function memberDelete(){
+async function memberDelete(){
   const u = users.find(x => x.id === editMemberId);
   if(!u || u.id === currentUser?.id) return;
   if(!confirm(`"${u.name}" 회원을 삭제하시겠습니까?`)) return;
+  try{ await userAdminApi('delete',{ids:[u.id]}); }catch(e){ showToast(e.message||'DB 삭제 실패','error'); return; }
   users = users.filter(x => x.id !== editMemberId);
   editMemberId = null;
   closeModal('modal-member');
@@ -5563,14 +5606,12 @@ async function toggleStatus(id){
   const u=users.find(x=>x.id===id);
   if(!u) return;
   const newStatus=u.status==='active'?'inactive':'active';
-  const ok=await dbUpd('users',{id},{status:newStatus});
-  if(!ok){showToast('DB 업데이트 실패','error');return;}
+  try{ await userAdminApi('status',{ids:[id],status:newStatus}); }catch(e){ showToast(e.message||'DB 업데이트 실패','error'); return; }
   u.status=newStatus; renderUsers(); showToast('상태 변경됨');
 }
 async function openDel(id,name){delTargetId=id;document.getElementById('modal-del-msg').textContent=`"${name}" 회원을 삭제하시겠습니까?`;document.getElementById('modal-del').classList.add('open');}
 async function confirmDel(){
-  const ok=await dbDel('users',{id:delTargetId});
-  if(!ok){showToast('DB 삭제 실패','error');closeModal('modal-del');return;}
+  try{ await userAdminApi('delete',{ids:[delTargetId]}); }catch(e){ showToast(e.message||'DB 삭제 실패','error');closeModal('modal-del');return; }
   users=users.filter(u=>u.id!==delTargetId);
   closeModal('modal-del'); renderUsers(); renderDash(); showToast('회원 삭제됨','success');
 }
@@ -6127,14 +6168,6 @@ async function libApi(name,body){
   }
   return j;
 }
-/* 챗봇 로그인 직후 자동 호출 (실패해도 챗봇 사용에는 영향 없음) */
-function libLogin(id,pw){
-  libToken=null;libLoginMsg='';
-  libLoginP=fetch('/api/library-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,pw:pw})})
-    .then(async r=>{const j=await r.json().catch(()=>({}));if(r.ok&&j.token){libToken=j.token;}else{libLoginMsg=r.status===404?'자료실 기능이 아직 설정되지 않았습니다.':(j.error||'');}})
-    .catch(()=>{libLoginMsg='자료실 서버에 연결할 수 없습니다.';});
-  return libLoginP;
-}
 function libReset(){
   libToken=null;libLoginP=null;libLoginMsg='';libData=null;libLoadedAt=0;libPath=[];libQuery='';
   docImgCache.clear();   // 로그아웃하면 문서 사진 임시 주소도 버림
@@ -6541,7 +6574,7 @@ async function laUploadStart(){
 function laAccess(type,id){
   const item=type==='category'?laCat(id):laDoc(id);if(!item)return;
   const perms=LA.data.permissions.filter(p=>p.target_type===type&&(type==='category'?p.category_id:p.doc_id)===id);
-  const has=new Set(perms.map(p=>p.subject_type+':'+(p.subject_type==='group'?p.group_id:p.subject_type==='library_group'?p.library_group_id:p.user_id)));
+  const has=new Set(perms.filter(p=>p.subject_type!=='group').map(p=>p.subject_type+':'+(p.subject_type==='library_group'?p.library_group_id:p.user_id)));
   LA.acc={type:type,id:id};
   document.getElementById('laa-title').textContent=(type==='category'?'분류':'자료')+' 공개 범위';
   document.getElementById('laa-sub').textContent=(type==='category'?laPathLabel(id):item.title)+(type==='category'&&item.level===1?'':'');
@@ -6549,7 +6582,6 @@ function laAccess(type,id){
   document.getElementById('laa-vis').innerHTML=[['inherit',inheritLbl],['all','로그인한 모든 사용자에게 공개'],['restricted','아래에서 지정한 사람만 (관리자는 항상 볼 수 있음)']]
     .map(o=>'<label><input type="radio" name="laa-v" value="'+o[0]+'"'+(item.visibility===o[0]?' checked':'')+' onchange="laaToggle()"> '+o[1]+'</label>').join('');
   const row=(t,i,label)=>'<label data-q="'+libEsc(label.toLowerCase())+'"><input type="checkbox" data-t="'+t+'" data-i="'+libEsc(i)+'"'+(has.has(t+':'+i)?' checked':'')+'> '+libEsc(label)+'</label>';
-  document.getElementById('laa-base').innerHTML=LA.data.baseGroups.length?LA.data.baseGroups.map(g=>row('group',g.id,g.name)).join(''):'<div class="la-empty">기존 그룹이 없습니다.</div>';
   document.getElementById('laa-lib').innerHTML=LA.data.groups.length?LA.data.groups.map(g=>row('library_group',g.id,g.name)).join(''):'<div class="la-empty">자료실 전용 그룹이 없습니다. 「자료실 그룹」 탭에서 만들 수 있습니다.</div>';
   document.getElementById('laa-users').innerHTML=LA.data.users.map(u=>row('user',u.id,u.name+' ('+u.id+')'+(u.dept?' · '+u.dept:''))).join('');
   document.getElementById('laa-q').value='';laaToggle();
@@ -6570,7 +6602,7 @@ async function laAccessSave(){
 function laDrawGroups(){
   const cnt={};LA.data.members.forEach(m=>{cnt[m.group_id]=(cnt[m.group_id]||0)+1;});
   let h='<div class="la-bar"><button type="button" class="btn btn-primary btn-sm" onclick="laGroupAdd()">＋ 그룹 만들기</button></div>'
-    +'<p class="la-note">자료실 전용 그룹은 챗봇의 제품군 권한과 무관합니다. 기존 그룹(설치법인·스토어·지국 등)은 「🔒 공개범위」에서 그대로 선택할 수 있습니다.</p>';
+    +'<p class="la-note">자료실 전용 그룹은 챗봇의 제품군 권한과 무관합니다. 자료의 공개 범위는 이 자료실 전용 그룹(또는 개인)으로만 정할 수 있습니다. 설치법인·스토어·지국 같은 기존 그룹의 회원은 그룹의 「구성원」 창에서 <b>한 번 복사해서</b> 가져올 수 있습니다.</p>';
   h+=LA.data.groups.length?'<div class="la-cat">'+LA.data.groups.map(g=>'<div class="la-doc"><div class="tx"><div class="tt">👥 '+libEsc(g.name)+'</div><div class="mt">구성원 '+(cnt[g.id]||0)+'명'+(g.description?' · '+libEsc(g.description):'')+'</div></div><div class="la-acts"><button type="button" class="btn btn-ghost" onclick="laMembers(\''+g.id+'\')">구성원</button><button type="button" class="btn btn-ghost" onclick="laGroupRename(\''+g.id+'\')">이름</button><button type="button" class="btn btn-danger" onclick="laGroupDel(\''+g.id+'\')">삭제</button></div></div>').join('')+'</div>':'<div class="lib-empty">아직 자료실 전용 그룹이 없습니다.</div>';
   document.getElementById('la-body').innerHTML=h;
 }
@@ -6587,11 +6619,25 @@ function laMembers(gid){
   document.getElementById('lam-title').textContent='구성원 · '+g.name;
   document.getElementById('lam-list').innerHTML=LA.data.users.map(u=>{const t=u.name+' ('+u.id+')'+(u.dept?' · '+u.dept:'');return '<label data-q="'+libEsc(t.toLowerCase())+'"><input type="checkbox" data-u="'+libEsc(u.id)+'"'+(have.has(u.id)?' checked':'')+' onchange="lamCount()"> '+libEsc(t)+'</label>';}).join('');
   document.getElementById('lam-q').value='';lamCount();
+  const bs=document.getElementById('lam-base'),bg=LA.data.baseGroups||[];
+  bs.innerHTML=bg.length?bg.map(b=>'<option value="'+libEsc(b.id)+'">'+libEsc(b.name)+'</option>').join(''):'<option value="">기존 그룹이 없습니다</option>';
+  document.getElementById('lam-copy-btn').disabled=!bg.length;
   document.getElementById('modal-la-members').classList.add('open');
 }
 function lamFilter(){const q=document.getElementById('lam-q').value.trim().toLowerCase();document.querySelectorAll('#lam-list label').forEach(l=>{l.style.display=!q||l.dataset.q.includes(q)?'':'none';});}
 function lamAll(on){document.querySelectorAll('#lam-list label').forEach(l=>{if(l.style.display!=='none')l.querySelector('input').checked=on;});lamCount();}
 function lamCount(){document.getElementById('lam-count').textContent='선택 '+document.querySelectorAll('#lam-list input:checked').length+'명';}
+async function lamCopy(){
+  if(!LA.mem)return;
+  const base=document.getElementById('lam-base').value;if(!base)return;
+  const name=(LA.data.baseGroups.find(b=>b.id===base)||{}).name||'';
+  if(!confirm('기존 그룹 "'+name+'"의 회원을 이 자료실 그룹에 복사합니다.\n(이미 들어 있는 회원은 건너뜁니다. 지금 화면에서 바꾼 체크는 먼저 저장됩니다.)'))return;
+  const ids=[...document.querySelectorAll('#lam-list input:checked')].map(i=>i.dataset.u);
+  const gid=LA.mem.id;
+  const s1=await laAct('group.setMembers',{groupId:gid,userIds:ids});if(!s1)return;
+  const r=await laAct('group.copyFrom',{groupId:gid,baseGroupId:base},null);
+  if(r){showToast(r.added+'명을 가져왔습니다.'+(r.skipped?' (이미 있던 '+r.skipped+'명 제외)':''),'success');laMembers(gid);}
+}
 async function lamSave(){
   if(!LA.mem)return;
   const ids=[...document.querySelectorAll('#lam-list input:checked')].map(i=>i.dataset.u);

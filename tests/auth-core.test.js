@@ -113,8 +113,8 @@ test('계정 만들기: 일반 회원 등록, 중복은 건너뜀, 관리자 권
   assert.equal(db.users.find(u => u.id === 'n1').pw, '');
   await rejects(U('create', A2, { db, body: { users: [{ id: 'n2', pw: '1', name: 'x', role: 'admin' }] } }), 403);
   assert.ok((await U('create', A, { db, body: { users: [{ id: 'n3', pw: '1', name: 'x', role: 'admin' }] } })).inserted.includes('n3'));
-  await rejects(U('create', A, { db, body: { users: [{ id: 'a b', pw: '1', name: 'x' }] } }), 400);
-  await rejects(U('create', A, { db, body: { users: [{ id: 'dup', pw: '1', name: 'x' }, { id: 'dup', pw: '1', name: 'y' }] } }), 400);
+  const lenient = await U('create', A, { db, body: { users: [{ id: 'a b', pw: '1', name: 'x' }, { id: 'ok1', pw: '1', name: '정상' }, { id: 'dup', pw: '1', name: 'x' }, { id: 'dup', pw: '1', name: 'y' }] } });
+  assert.deepEqual(lenient.inserted.sort(), ['dup', 'ok1']); assert.deepEqual(lenient.invalid.sort(), ['a b', 'dup']);   // 형식이 틀린 줄·같은 파일 안 중복은 건너뛰고 나머지는 저장
   await rejects(U('create', A, { db, body: { users: Array.from({ length: 201 }, (_, i) => ({ id: 'x' + i, pw: '1', name: 'n' })) } }), 400);
 });
 test('회원 수정: 일반 관리자는 일반 회원만, 관리자 계정·권한 부여는 최종관리자만', async () => {

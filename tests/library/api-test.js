@@ -1,6 +1,6 @@
 require('./env');
 const assert = require('node:assert/strict');
-const shim = require('./shim-postgrest'), s3 = require('./fake-s3'), srv = require('./api-server').create(54332);
+const shim = require('./shim-postgrest'), s3 = require('./fake-s3'), drive = require('./fake-drive'), srv = require('./api-server').create(54332);
 const BASE = 'http://127.0.0.1:54332';
 let pass = 0; const fails = [];
 const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  ' + name); } catch (e) { fails.push(name); console.log('  FAIL ' + name + '\n       ' + (e.message || e).toString().split('\n').slice(0, 4).join('\n       ')); } };
@@ -19,7 +19,7 @@ async function upload(token, fileName, bytes, extra) {
 }
 
 (async () => {
-  await Promise.all([shim.listen(54330), s3.listen(54331), srv.listen()]);
+  await Promise.all([shim.listen(54330), s3.listen(54331), drive.listen(54333), srv.listen()]);
   let A, M, U1, U2;
 
   console.log('[로그인/토큰]');
@@ -109,6 +109,38 @@ async function upload(token, fileName, bytes, extra) {
     await api('library-admin', { action: 'doc.delete', id: pp.json.doc.id }, A);
     assert.equal((await api('library-admin', { action: 'doc.register', r2Key: 'library/2026/00000000-0000-4000-8000-000000000000.exe', title: 'x', categoryId: c3.id }, A)).status, 400);
     await api('library-admin', { action: 'doc.delete', id: r.json.doc.id }, A);
+  });
+  await step('구글 드라이브 가져오기: 관리자만, 폴더·하위 폴더 읽기(쪽 나누기), 복사 → 등록', async () => {
+    const link = 'https://drive.google.com/drive/folders/' + drive.ROOT + '?usp=drive_link';
+    assert.equal((await api('library-drive', { action: 'folder', folder: link }, U1)).status, 403, '일반 사용자는 거부');
+    assert.equal((await api('library-drive', { action: 'folder', folder: link })).status, 401);
+    const f = await api('library-drive', { action: 'folder', folder: link }, A);
+    assert.equal(f.status, 200, JSON.stringify(f.json)); assert.equal(f.json.name, '챗봇 업데이트');
+    assert.deepEqual(f.json.children.map(c => c.name).sort(), ['공기청정기', '매거진', '정수기']);
+    const ch = await api('library-drive', { action: 'children', folderId: 'F_MODEL_A_0001' }, A);   // 4개 → 3개씩 두 쪽을 이어 받아야 한다
+    assert.equal(ch.status, 200); assert.equal(ch.json.children.length, 4);
+    assert.ok(ch.json.children.find(c => c.name === '1. 가이드 A.pdf' && c.size > 1000));
+    assert.equal((await api('library-drive', { action: 'folder', folder: 'not a link' }, A)).status, 400);
+    assert.equal((await api('library-drive', { action: 'folder', folder: 'F_NOSHARE_0001' }, A)).status, 404, '공유되지 않은 폴더');
+    const notFolder = await api('library-drive', { action: 'folder', folder: 'P_A1_00000001' }, A); assert.equal(notFolder.status, 400); assert.ok(notFolder.json.error.includes('폴더 링크가 아닙니다'));
+    const expectSize = drive.nodes.get('P_A1_00000001').body.length;
+    const c1 = await api('library-drive', { action: 'copy', fileId: 'P_A1_00000001' }, A);
+    assert.equal(c1.status, 200, JSON.stringify(c1.json)); assert.equal(c1.json.size, expectSize); assert.equal(c1.json.fileType, 'pdf'); assert.match(c1.json.r2Key, /^library\/\d{4}\/[0-9a-f-]{36}\.pdf$/);
+    const reg = await api('library-admin', { action: 'doc.register', r2Key: c1.json.r2Key, title: '1. 가이드 A', categoryId: c3.id }, A);
+    assert.equal(reg.status, 200, JSON.stringify(reg.json)); assert.equal(reg.json.doc.file_type, 'pdf'); assert.equal(Number(reg.json.doc.file_size), expectSize);
+    const c2 = await api('library-drive', { action: 'copy', fileId: 'G_DOC_00000001' }, A); assert.equal(c2.status, 200); assert.equal(c2.json.fileType, 'pdf');   // 구글 문서 → PDF
+    const c3i = await api('library-drive', { action: 'copy', fileId: 'I_IMG_00000001' }, A); assert.equal(c3i.status, 200); assert.equal(c3i.json.fileType, 'image'); assert.ok(c3i.json.r2Key.endsWith('.png'));
+    assert.equal((await api('library-drive', { action: 'copy', fileId: 'X_XLS_0000001' }, A)).status, 400, '엑셀은 가져오지 않음');
+    assert.equal((await api('library-drive', { action: 'copy', fileId: 'BIG_PDF_000001' }, A)).status, 413, '100MB 초과');
+    const den = await api('library-drive', { action: 'copy', fileId: 'R_RESTRICT_001' }, A); assert.equal(den.status, 403); assert.ok(den.json.error.includes('편집자'));
+    assert.equal((await api('library-drive', { action: 'copy', fileId: 'F_MODEL_A_0001' }, A)).status, 400, '폴더는 복사 불가');
+    assert.equal((await api('library-drive', { action: 'wat' }, A)).status, 400);
+    assert.equal(drive.stats.tokens, 1, '접근 토큰은 한 번만 받아 재사용'); assert.equal(drive.stats.tokenErrors, 0);
+    // 연결 설정이 없을 때는 안내 메시지
+    const keep = process.env.GOOGLE_SERVICE_ACCOUNT_JSON; delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+    const none = await api('library-drive', { action: 'folder', folder: link }, A); process.env.GOOGLE_SERVICE_ACCOUNT_JSON = keep;
+    assert.equal(none.status, 500); assert.ok(none.json.error.includes('설정되지 않았습니다'));
+    for (const r of [reg.json.doc]) await api('library-admin', { action: 'doc.delete', id: r.id }, A);
   });
   await step('업로드하지 않은 키/형식이 다른 키/남의 키는 등록 거부', async () => {
     const u = await api('library-upload-url', { fileName: 'x.pdf', size: 5 }, A);
@@ -306,6 +338,6 @@ async function upload(token, fileName, bytes, extra) {
 
   console.log('\n통과 ' + pass + ' / 실패 ' + fails.length);
   if (fails.length) console.log('실패 목록:\n - ' + fails.join('\n - '));
-  await Promise.all([shim.close(), s3.close(), srv.close()]); await shim.pool.end();
+  await Promise.all([shim.close(), s3.close(), drive.close(), srv.close()]); await shim.pool.end();
   process.exit(fails.length ? 1 : 0);
 })().catch(e => { console.error('테스트 중단:', e); process.exit(2); });

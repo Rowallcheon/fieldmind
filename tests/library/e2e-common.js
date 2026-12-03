@@ -1,7 +1,7 @@
 require('./env');
 const fs = require('fs'), path = require('path');
 let chromium; try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
-const shim = require('./shim-postgrest'), s3 = require('./fake-s3'), srv = require('./api-server').create(54332);
+const shim = require('./shim-postgrest'), s3 = require('./fake-s3'), drive = require('./fake-drive'), srv = require('./api-server').create(54332);
 const BASE = 'http://127.0.0.1:54332';
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const STUB = `(function(){
@@ -37,6 +37,6 @@ async function chatLogin(page, id, pw) {
   await page.fill('#login-id', id); await page.fill('#login-pw', pw);
   await page.click('.login-btn'); await page.waitForSelector('#screen-chat.active, #screen-admin.active', { timeout: 8000 });
 }
-const start = () => Promise.all([shim.listen(54330), s3.listen(54331), srv.listen()]);
-const stop = async () => { await Promise.all([shim.close(), s3.close(), srv.close()]); await shim.pool.end(); };
-module.exports = { BASE, OUT, api, uploadFile, newPage, chatLogin, start, stop, shim, s3, chromium, fs, __dirname };
+const start = () => Promise.all([shim.listen(54330), s3.listen(54331), drive.listen(54333), srv.listen()]);
+const stop = async () => { await Promise.all([shim.close(), s3.close(), drive.close(), srv.close()]); await shim.pool.end(); };
+module.exports = { BASE, OUT, api, uploadFile, newPage, chatLogin, start, stop, shim, s3, drive, chromium, fs, __dirname };

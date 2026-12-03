@@ -1,0 +1,5 @@
+{
+  "functions": {
+    "api/library-drive.js": { "maxDuration": 60 }
+  }
+}

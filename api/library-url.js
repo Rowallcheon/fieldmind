@@ -5,7 +5,8 @@
 const { handler, HttpError } = require('./_lib/http');
 const { loadAccess } = require('./library-tree');
 
-const URL_TTL_SEC = 60;
+const URL_TTL_SEC = 60;            // PDF·이미지: 받자마자 메모리로 읽으므로 짧게
+const VIDEO_URL_TTL_SEC = 1800;    // 영상: 재생·되감기 동안 계속 쓰이므로 30분 (만료되면 화면이 새 주소를 받아 이어서 재생)
 
 async function run({ body, user, db, r2 }) {
   const docId = typeof body.docId === 'string' ? body.docId : '';
@@ -18,13 +19,14 @@ async function run({ body, user, db, r2 }) {
   const full = (await db.select('library_docs', { select: 'id,title,r2_key,file_type', filters: [['id', 'eq', docId]], limit: 1 }))[0];
   if (!full) throw new HttpError(404, '자료를 찾을 수 없습니다.');
 
-  const url = r2.presign('GET', full.r2_key, URL_TTL_SEC);
+  const ttl = full.file_type === 'video' ? VIDEO_URL_TTL_SEC : URL_TTL_SEC;
+  const url = r2.presign('GET', full.r2_key, ttl);
   try {
     await db.insert('library_view_logs', [{ user_id: user.id, user_name: user.name, doc_id: full.id, doc_title: full.title }]);
   } catch (e) {
     console.error('[library] 열람 기록 저장 실패', e && e.message); // 열람 자체는 막지 않음
   }
-  return { url, fileType: full.file_type, title: full.title, expiresIn: URL_TTL_SEC };
+  return { url, fileType: full.file_type, title: full.title, expiresIn: ttl };
 }
 
 module.exports = handler(run, { auth: 'user', needsR2: true });

@@ -1,6 +1,9 @@
 // 샘플 PDF(3쪽)와 PNG 이미지를 Chromium으로 생성
 let chromium; try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
 const fs = require('fs');
+try {   // 영상 샘플(2초, VP8 webm): ffmpeg가 있을 때만 만든다
+  require('child_process').execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=2:size=320x240:rate=15', '-c:v', 'libvpx', '-b:v', '200k', 'sample.webm'], { stdio: 'inherit' });
+} catch (e) { console.log('ffmpeg가 없어 영상 샘플은 만들지 못했습니다 (영상 시험은 건너뜁니다).'); }
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium' });
   const pg = await b.newPage({ viewport: { width: 800, height: 600 } });

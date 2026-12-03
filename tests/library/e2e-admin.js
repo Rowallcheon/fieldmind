@@ -56,6 +56,20 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
     const o = await overview(); assert.equal(o.docs.length, 1); assert.ok(o.docs[0].file_size > 5000); assert.equal(o.usage.usedBytes, Number(o.docs[0].file_size));
     assert.equal(o.docs[0].uploader, 'admin');
   });
+  if (C.fs.existsSync(__dirname + '/sample.webm')) await step('영상 업로드: 선택할 수 있고 목록에 영상으로 표시된다(확인 후 정리)', async () => {
+    assert.ok((await page.getAttribute('#lau-file', 'accept')).includes('.mp4'));
+    assert.ok((await page.textContent('#modal-la-upload')).includes('500MB'));
+    await page.click('button:has-text("⬆ 자료 올리기")');
+    await page.setInputFiles('#lau-file', __dirname + '/sample.webm');
+    await page.fill('#lau-name', '교육 영상 시험');
+    await page.selectOption('#lau-cat', { label: '교육과정 › 신입 입문 › 1주차' });
+    await page.click('#lau-ok'); await page.waitForSelector('#modal-la-upload:not(.open)', { state: 'attached', timeout: 15000 });
+    await waitText('교육 영상 시험');
+    const row = await page.textContent('.la-doc:has-text("교육 영상 시험")'); assert.ok(row.includes('영상') && row.includes('🎬'), row);
+    const o = await overview(); const d = o.docs.find(x => x.title === '교육 영상 시험'); assert.equal(d.file_type, 'video');
+    await C.api('library-admin', { action: 'doc.delete', id: d.id }, await tok());
+    await page.evaluate(() => laReload()); await page.waitForFunction(() => !document.getElementById('la-body').textContent.includes('교육 영상 시험'), null, { timeout: 8000 });
+  });
   await step('이미지 업로드 + 공개범위 "지정한 사람만" 선택 시 업로드 직후 대상 선택창이 열린다', async () => {
     await page.click('button:has-text("⬆ 자료 올리기")');
     await page.setInputFiles('#lau-file', __dirname + '/sample.png');

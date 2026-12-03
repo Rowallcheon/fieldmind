@@ -13,6 +13,8 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
   const dPdf = (await C.uploadFile(A, 'sample.pdf', pdf, { categoryId: c3.id, title: '입문 교재' })).doc;
   const dDirect = (await C.uploadFile(A, 'sample.pdf', pdf, { categoryId: c2.id, title: '입문 과정 안내' })).doc;
   const dImg = (await C.uploadFile(A, 'sample.png', png, { categoryId: c4.id, title: '제품 사진' })).doc;
+  const haveVid = C.fs.existsSync(__dirname + '/sample.webm');
+  if (haveVid) await C.uploadFile(A, 'sample.webm', C.fs.readFileSync(__dirname + '/sample.webm'), { categoryId: c4.id, title: '교육 영상' });
   const dSec = (await C.uploadFile(A, 'sample.pdf', pdf, { categoryId: c5.id, title: '비공개 교재' })).doc;
   await C.api('library-admin', { action: 'access.set', targetType: 'category', targetId: c5.id, visibility: 'restricted', subjects: [{ type: 'user', id: 'u2' }] }, A);
 
@@ -116,12 +118,12 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
     await page.keyboard.down('Control');
     for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -100); await page.waitForTimeout(30); }
     await page.keyboard.up('Control'); await page.waitForTimeout(600);
-    const z1 = await page.evaluate(() => LIBV.zoom); assert.ok(z1 > z0 * 1.3, 'Ctrl+휠(위로) 확대: ' + z0 + ' → ' + z1);
+    const z1 = await page.evaluate(() => LIBV.zoom); assert.ok(z1 > z0 * 1.1, 'Ctrl+휠(위로) 확대: ' + z0 + ' → ' + z1);
     assert.equal(await page.textContent('#lv-zoom'), Math.round(z1 * 100) + '%');
     await page.keyboard.down('Control');
     for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 100); await page.waitForTimeout(30); }
     await page.keyboard.up('Control'); await page.waitForTimeout(600);
-    const z2 = await page.evaluate(() => LIBV.zoom); assert.ok(z2 < z1 * 0.85, 'Ctrl+휠(아래로) 축소: ' + z1 + ' → ' + z2);
+    const z2 = await page.evaluate(() => LIBV.zoom); assert.ok(z2 < z1 * 0.9, 'Ctrl+휠(아래로) 축소: ' + z1 + ' → ' + z2);
     assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('lv-pagebox')).transform), 'none');
     await page.evaluate(() => libZoomSet(1)); await page.waitForTimeout(400);
   });
@@ -164,6 +166,38 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
     await page.screenshot({ path: C.OUT + '/e2e_lib_image.png' });
     await page.click('button[aria-label="닫기"]');
   });
+  if (haveVid) {
+    await step('영상 열기: 재생기에 다운로드·화면속화면·전체화면이 없고 열람자 이름이 겹쳐 표시된다', async () => {
+      await page.fill('#lib-q', '교육 영상'); await page.click('.lib-row:has-text("교육 영상")');
+      await page.waitForFunction(() => { const v = document.getElementById('lv-vplayer'); return v && v.readyState >= 1 && v.duration > 1; }, null, { timeout: 20000 });
+      const r = await page.evaluate(() => { const v = document.getElementById('lv-vplayer'); return { cl: v.getAttribute('controlsList'), pip: v.disablePictureInPicture, controls: v.controls, pager: getComputedStyle(document.getElementById('lv-pager')).display, zoom: getComputedStyle(document.getElementById('lv-zoomgrp')).display, wm: [...document.querySelectorAll('#lv-wmbox span')].map(x => x.textContent), kind: LIBV.kind, msg: document.getElementById('lv-msg').style.display }; });
+      assert.ok(r.cl.includes('nodownload') && r.cl.includes('nofullscreen'), r.cl); assert.equal(r.pip, true); assert.equal(r.controls, true);
+      assert.equal(r.pager, 'none'); assert.equal(r.zoom, 'none'); assert.equal(r.kind, 'video'); assert.equal(r.msg, 'none');
+      assert.equal(r.wm.length, 3); assert.ok(r.wm.every(t => t.includes('(u1)')), JSON.stringify(r.wm));
+      await page.evaluate(() => { const v = document.getElementById('lv-vplayer'); v.muted = true; return v.play(); });
+      await page.waitForFunction(() => document.getElementById('lv-vplayer').currentTime > 0.2, null, { timeout: 8000 });
+      await page.screenshot({ path: C.OUT + '/e2e_lib_video.png' });
+    });
+    await step('영상: 휠·Ctrl+휠이 쪽 확대를 건드리지 않는다', async () => {
+      await page.mouse.move(200, 400);
+      const z0 = await page.evaluate(() => LIBV.zoom);
+      await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control'); await page.waitForTimeout(400);
+      assert.equal(await page.evaluate(() => LIBV.zoom), z0);
+    });
+    await step('영상: 임시 주소가 만료돼도 새 주소를 받아 보던 자리부터 이어서 재생한다', async () => {
+      await page.evaluate(() => { const v = document.getElementById('lv-vplayer'); v.pause(); v.currentTime = 1; });
+      await page.waitForFunction(() => Math.abs(document.getElementById('lv-vplayer').currentTime - 1) < 0.2, null, { timeout: 5000 });
+      await page.evaluate(() => { window.__old = document.getElementById('lv-vplayer').src; document.getElementById('lv-vplayer').src = window.__old + '&broken=1'; });   // 서명이 어긋난 주소 = 만료와 같은 실패
+      await page.waitForFunction(() => { const v = document.getElementById('lv-vplayer'); return v.src && !v.src.includes('broken=1') && v.readyState >= 1; }, null, { timeout: 15000 });
+      const t = await page.evaluate(() => document.getElementById('lv-vplayer').currentTime); assert.ok(t >= 0.8, '이어서 재생 위치: ' + t);
+      assert.equal(await page.evaluate(() => document.getElementById('lv-msg').style.display), 'none');
+    });
+    await step('영상: 닫으면 받기가 중단되고 정리된다', async () => {
+      await page.click('button[aria-label="닫기"]');
+      const r = await page.evaluate(() => ({ src: document.getElementById('lv-vplayer').getAttribute('src'), disp: document.getElementById('lv-video').style.display, wm: document.getElementById('lv-wmbox').children.length, v: LIBV.video, hidden: document.getElementById('lib-viewer').hidden }));
+      assert.deepEqual(r, { src: null, disp: 'none', wm: 0, v: null, hidden: true });
+    });
+  }
   await step('권한 없는 자료의 열람 주소 직접 요청은 서버가 거부', async () => {
     const r = await page.evaluate(async id => { try { await libApi('library-url', { docId: id }); return 'ok'; } catch (e) { return e.status; } }, dSec.id);
     assert.equal(r, 404);

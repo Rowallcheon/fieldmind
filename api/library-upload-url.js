@@ -4,28 +4,38 @@
 const crypto = require('crypto');
 const { handler, HttpError } = require('./_lib/http');
 
-const MAX_BYTES = 100 * 1024 * 1024; // 파일당 최대 100MB
-const UPLOAD_TTL_SEC = 600;
-const EXT = { pdf: 'pdf', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image' };
-const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+const MAX_BYTES = 100 * 1024 * 1024;        // PDF·이미지: 파일당 최대 100MB
+const MAX_VIDEO_BYTES = 500 * 1024 * 1024;  // 영상: 파일당 최대 500MB (서버가 변환하지 않으므로 올리기 전에 720p 정도로 줄여 올린다)
+const UPLOAD_TTL_SEC = 600, VIDEO_UPLOAD_TTL_SEC = 1800;
+const EXT = { pdf: 'pdf', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', mp4: 'video', webm: 'video', mov: 'video' };
+const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
+const maxBytesOf = fileType => (fileType === 'video' ? MAX_VIDEO_BYTES : MAX_BYTES);
 
 async function run({ body, r2 }) {
   const fileName = typeof body.fileName === 'string' ? body.fileName : '';
   const ext = (fileName.split('.').pop() || '').toLowerCase();
   const fileType = EXT[ext];
-  if (!fileType) throw new HttpError(400, 'PDF 또는 이미지(PNG, JPG, WEBP, GIF) 파일만 올릴 수 있습니다.');
+  if (!fileType) throw new HttpError(400, 'PDF, 이미지(PNG, JPG, WEBP, GIF), 영상(MP4, WEBM, MOV) 파일만 올릴 수 있습니다.');
   const size = Number(body.size);
   if (!Number.isFinite(size) || size <= 0) throw new HttpError(400, '파일 크기를 확인할 수 없습니다.');
-  if (size > MAX_BYTES) throw new HttpError(413, '파일은 ' + Math.round(MAX_BYTES / 1048576) + 'MB 이하만 올릴 수 있습니다.');
+  const max = maxBytesOf(fileType);
+  if (size > max) {
+    throw new HttpError(413, fileType === 'video'
+      ? '영상은 ' + Math.round(max / 1048576) + 'MB 이하만 올릴 수 있습니다. 720p·H.264 정도로 줄여서 올려 주세요.'
+      : '파일은 ' + Math.round(max / 1048576) + 'MB 이하만 올릴 수 있습니다.');
+  }
 
   const year = new Date().getUTCFullYear();
   const r2Key = 'library/' + year + '/' + crypto.randomUUID() + '.' + ext;
   return {
-    uploadUrl: r2.presign('PUT', r2Key, UPLOAD_TTL_SEC),
-    r2Key, fileType, contentType: MIME[ext], expiresIn: UPLOAD_TTL_SEC, maxBytes: MAX_BYTES,
+    uploadUrl: r2.presign('PUT', r2Key, fileType === 'video' ? VIDEO_UPLOAD_TTL_SEC : UPLOAD_TTL_SEC),
+    r2Key, fileType, contentType: MIME[ext], expiresIn: fileType === 'video' ? VIDEO_UPLOAD_TTL_SEC : UPLOAD_TTL_SEC, maxBytes: max,
   };
 }
 
 module.exports = handler(run, { auth: 'admin', needsR2: true });
 module.exports.run = run;
 module.exports.MAX_BYTES = MAX_BYTES;
+module.exports.MAX_VIDEO_BYTES = MAX_VIDEO_BYTES;
+module.exports.EXT = EXT;
+module.exports.maxBytesOf = maxBytesOf;

@@ -1362,6 +1362,20 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
   <div class="la-prog" id="lau-prog"><div id="lau-bar"></div></div>
   <div class="modal-actions"><button type="button" class="btn btn-ghost" id="lau-cancel" onclick="closeModal('modal-la-upload')">취소</button><button type="button" class="btn btn-primary" id="lau-ok" onclick="laUploadStart()">올리기</button></div>
 </div></div>
+<div class="modal-overlay" id="modal-la-folder"><div class="modal" style="max-width:560px;">
+  <div class="modal-title">📁 폴더 통째로 올리기</div>
+  <div class="la-note">고른 폴더의 구조가 그대로 분류(대그룹 › 중그룹 › 소그룹, 최대 3단계)가 되고, 파일 이름(확장자 제외)이 제목이 됩니다. 이미 있는 분류는 다시 쓰고, 같은 제목의 자료는 건너뜁니다. 올리는 동안 이 창과 브라우저 탭을 닫지 마세요.</div>
+  <div class="form-group"><label class="form-label">폴더 선택</label><input class="form-input" id="laf-pick" type="file" webkitdirectory multiple onchange="lafPicked(this)"></div>
+  <div class="form-group" id="laf-opt" style="display:none;"><div class="la-radio">
+    <label><input type="radio" name="laf-root" value="0" checked onchange="lafPlan()"> 고른 폴더 <b id="laf-root-name"></b> 안의 폴더들을 대그룹으로 (예: 제품군 폴더들이 들어 있는 폴더를 고른 경우)</label>
+    <label><input type="radio" name="laf-root" value="1" onchange="lafPlan()"> 고른 폴더 자체를 대그룹으로 (예: 제품군 폴더 하나를 고른 경우)</label>
+  </div></div>
+  <div class="la-note" id="laf-sum" style="max-height:300px;overflow:auto;"></div>
+  <div class="la-prog" id="laf-prog"><div id="laf-bar"></div></div>
+  <div class="la-note" id="laf-count"></div>
+  <div class="la-note" id="laf-now"></div>
+  <div class="modal-actions"><button type="button" class="btn btn-ghost" id="laf-cancel" onclick="lafClose()">닫기</button><button type="button" class="btn btn-ghost" id="laf-stop" style="display:none;" onclick="LF.stop=true;this.textContent='멈추는 중...'">중단</button><button type="button" class="btn btn-primary" id="laf-ok" disabled onclick="lafStart()">올리기 시작</button></div>
+</div></div>
 <div class="modal-overlay" id="modal-la-access"><div class="modal" style="max-width:520px;">
   <div class="modal-title" id="laa-title">공개 범위</div>
   <div class="la-note" id="laa-sub"></div>
@@ -6570,7 +6584,7 @@ function laDrawTree(){
   const top=laKids(null);
   const reachable=new Set();LA.data.docs.filter(d=>d.is_latest).forEach(d=>laOldChain(d).forEach(o=>reachable.add(o.id)));
   LA.orphans=LA.data.docs.filter(d=>!d.is_latest&&!reachable.has(d.id));
-  let h='<div class="la-bar"><button type="button" class="btn btn-primary btn-sm" onclick="laCatAdd(null)">＋ 대그룹 추가</button><button type="button" class="btn btn-ghost btn-sm" onclick="laUploadOpen(null)">⬆ 자료 올리기</button><span class="sp"></span><button type="button" class="btn btn-ghost btn-sm" onclick="renderLibAdmin(true)">새로고침</button></div>'
+  let h='<div class="la-bar"><button type="button" class="btn btn-primary btn-sm" onclick="laCatAdd(null)">＋ 대그룹 추가</button><button type="button" class="btn btn-ghost btn-sm" onclick="laUploadOpen(null)">⬆ 자료 올리기</button><button type="button" class="btn btn-ghost btn-sm" onclick="lafOpen()">📁 폴더 통째로 올리기</button><span class="sp"></span><button type="button" class="btn btn-ghost btn-sm" onclick="renderLibAdmin(true)">새로고침</button></div>'
     +'<p class="la-note">분류는 대그룹 › 중그룹 › 소그룹 3단계까지 만들 수 있고, 자료는 어느 단계에든 올릴 수 있습니다. 🔒 공개 범위를 정하지 않으면 상위 분류의 설정을 따르고, 대그룹의 기본값은 전체 공개입니다.</p>';
   h+=top.length?top.map(laCatHtml).join(''):'<div class="lib-empty">아직 분류가 없습니다.<br>「＋ 대그룹 추가」로 첫 분류를 만들어 주세요.</div>';
   document.getElementById('la-body').innerHTML=h;
@@ -6693,6 +6707,146 @@ async function laUploadStart(){
     await laReload();
     if(!rep&&vis==='restricted')laAccess('doc',r.doc.id);
   }catch(e){showToast(e.message,'error');ok.disabled=false;cancel.disabled=false;prog.style.display='none';}
+}
+
+/* ── 폴더 통째로 올리기: 폴더 구조 → 분류, 파일 이름 → 제목 (기존 분류 만들기·업로드·등록 기능을 반복 호출) ── */
+const LF={files:[],plan:null,running:false,stop:false};
+const LF_TYPES={pdf:'pdf',png:'image',jpg:'image',jpeg:'image',webp:'image',gif:'image',mp4:'video',webm:'video',mov:'video'};
+const LF_IGNORE=/^(thumbs\.db|desktop\.ini|\.ds_store)$/i;
+function lafOpen(){
+  LF.files=[];LF.plan=null;LF.stop=false;
+  document.getElementById('laf-pick').value='';
+  ['laf-opt','laf-prog'].forEach(i=>{document.getElementById(i).style.display='none';});
+  document.getElementById('laf-sum').innerHTML='';document.getElementById('laf-now').textContent='';document.getElementById('laf-count').textContent='';document.getElementById('laf-bar').style.width='0';
+  const ok=document.getElementById('laf-ok');ok.disabled=true;ok.style.display='';document.getElementById('laf-stop').style.display='none';document.getElementById('laf-stop').textContent='중단';
+  document.getElementById('laf-cancel').disabled=false;document.getElementById('laf-pick').disabled=false;
+  document.getElementById('modal-la-folder').classList.add('open');
+}
+function lafClose(){if(LF.running)return;closeModal('modal-la-folder');}
+async function lafPicked(inp){
+  LF.files=[...inp.files];
+  if(!LF.files.length)return;
+  try{await laReload();}catch(e){showToast(e.message,'error');return;}    // 이미 있는 분류·자료와 맞춰 보려고 최신 목록을 받는다
+  const root=(LF.files[0].webkitRelativePath||'').split('/')[0];
+  const hasSub=LF.files.some(f=>f.webkitRelativePath.split('/').length>2);
+  document.getElementById('laf-root-name').textContent=root;
+  document.getElementById('laf-opt').style.display='';
+  document.querySelector('input[name="laf-root"][value="'+(hasSub?'0':'1')+'"]').checked=true;
+  lafPlan();
+}
+function lafPlan(){
+  const incl=(document.querySelector('input[name="laf-root"]:checked')||{}).value==='1';
+  const cats=new Map(),docs=[],skip={ign:0,types:{},big:[],noCat:[],long:[],dup:[],have:0,deep:0,empty:[]};
+  const seen=new Set();
+  for(const f of LF.files){
+    const parts=f.webkitRelativePath.split('/'),file=parts.pop();
+    let dirs=parts.slice(incl?0:1).map(x=>x.trim());
+    if(LF_IGNORE.test(file)||file.startsWith('~$')){skip.ign++;continue;}
+    const dot=file.lastIndexOf('.'),ext=dot>0?file.slice(dot+1).toLowerCase():'',type=LF_TYPES[ext];
+    if(!type){skip.types[ext||'(확장자 없음)']=(skip.types[ext||'(확장자 없음)']||0)+1;continue;}
+    if(!dirs.length){skip.noCat.push(file);continue;}
+    if(f.size<=0){skip.empty.push(file);continue;}
+    if(f.size>(type==='video'?500:100)*1048576){skip.big.push(file+' ('+Math.round(f.size/1048576)+'MB)');continue;}
+    if(dirs.length>3){dirs=[dirs[0],dirs[1],dirs.slice(2).join(' › ')];skip.deep++;}
+    const title=file.slice(0,dot).trim();
+    if(!title||title.length>200||dirs.some(x=>!x||x.length>100)){skip.long.push(f.webkitRelativePath);continue;}
+    const key=dirs.join('\u0001');
+    for(let i=1;i<=dirs.length;i++){const k=dirs.slice(0,i).join('\u0001');if(!cats.has(k))cats.set(k,{key:k,name:dirs[i-1],parent:i>1?dirs.slice(0,i-1).join('\u0001'):null,level:i,n:0});}
+    const dk=key+'\u0002'+title;
+    if(seen.has(dk)){skip.dup.push(dirs.join(' › ')+' › '+file);continue;}
+    seen.add(dk);docs.push({file:f,title:title,catKey:key,type:type});
+  }
+  // 이미 있는 분류(같은 상위·같은 이름)와 같은 제목의 최신 자료는 재사용·건너뛰기
+  const exist=new Map(),existId=k=>exist.get(k);
+  const sorted=[...cats.values()].sort((a,b)=>a.level-b.level||a.name.localeCompare(b.name,'ko',{numeric:true}));
+  for(const c of sorted){
+    const pid=c.parent?existId(c.parent):null;
+    if(c.parent&&!pid)continue;
+    const hit=LA.data.categories.find(x=>(x.parent_id||null)===(pid||null)&&x.name===c.name);
+    if(hit)exist.set(c.key,hit.id);
+  }
+  const todo=[];
+  for(const d of docs){
+    const cid=existId(d.catKey);
+    if(cid&&LA.data.docs.some(x=>x.is_latest&&x.category_id===cid&&x.title===d.title)){skip.have++;continue;}
+    todo.push(d);cats.get(d.catKey).n++;
+  }
+  LF.plan={cats:sorted.map(c=>c),todo:todo,skip:skip,exist:exist};
+  const newCats=sorted.filter(c=>!exist.has(c.key)).length;
+  const L=(arr,max)=>arr.slice(0,max).map(libEsc).join('<br>')+(arr.length>max?'<br>… 외 '+(arr.length-max)+'건':'');
+  let h='<b>새로 만들 분류 '+newCats+'개 · 올릴 파일 '+todo.length+'개</b> (분류 '+sorted.length+'개 중 '+(sorted.length-newCats)+'개는 이미 있어 재사용)';
+  const warn=[];
+  if(skip.have)warn.push('이미 같은 제목의 자료가 있어 건너뜀: '+skip.have+'개');
+  if(skip.deep)warn.push('4단계 이상 폴더의 파일 '+skip.deep+'개는 3번째 분류 이름에 "A › B"로 합쳐 올립니다');
+  const tk=Object.keys(skip.types);if(tk.length)warn.push('올릴 수 없는 형식이라 건너뜀: '+tk.map(k=>'.'+k+' '+skip.types[k]+'개').join(', '));
+  if(skip.noCat.length)warn.push('분류가 될 폴더가 없는 최상위 파일 '+skip.noCat.length+'개는 건너뜀 (위에서 "선택한 폴더도 대그룹으로"를 고르면 올릴 수 있습니다)');
+  if(skip.big.length)warn.push('용량 초과(PDF·이미지 100MB, 영상 500MB)로 건너뜀:<br>'+L(skip.big,8));
+  if(skip.long.length)warn.push('이름이 너무 길어 건너뜀:<br>'+L(skip.long,5));
+  if(skip.dup.length)warn.push('같은 폴더에 같은 제목이 겹쳐 건너뜀:<br>'+L(skip.dup,5));
+  if(skip.empty.length)warn.push('빈 파일이라 건너뜀: '+skip.empty.length+'개');
+  if(skip.ign)warn.push('시스템 파일 '+skip.ign+'개는 무시');
+  if(warn.length)h+='<div style="margin-top:8px;color:var(--text2);line-height:1.7">'+warn.map(x=>'• '+x).join('<br>')+'</div>';
+  if(sorted.length){h+='<div class="la-pick" style="max-height:140px;margin-top:8px">'+sorted.slice(0,40).map(c=>'<div style="padding:2px 0;padding-left:'+((c.level-1)*14)+'px">'+(exist.has(c.key)?'📁 ':'🆕 ')+libEsc(c.name)+(c.n?' <span style="color:var(--text3)">('+c.n+')</span>':'')+'</div>').join('')+(sorted.length>40?'<div style="padding:2px 0;color:var(--text3)">… 외 분류 '+(sorted.length-40)+'개</div>':'')+'</div>';}
+  document.getElementById('laf-sum').innerHTML=h;
+  document.getElementById('laf-ok').disabled=!todo.length;
+}
+async function lafStart(){
+  const plan=LF.plan;if(!plan||!plan.todo.length||LF.running)return;
+  LF.running=true;LF.stop=false;
+  const ok=document.getElementById('laf-ok'),stop=document.getElementById('laf-stop'),bar=document.getElementById('laf-bar'),now=document.getElementById('laf-now');
+  ok.style.display='none';stop.style.display='';document.getElementById('laf-cancel').disabled=true;document.getElementById('laf-pick').disabled=true;
+  document.getElementById('laf-prog').style.display='block';bar.style.width='1%';
+  document.querySelectorAll('input[name="laf-root"]').forEach(r=>{r.disabled=true;});
+  window.onbeforeunload=()=>'올리는 중입니다.';
+  const ids=new Map(plan.exist),fails=[];let done=0,okN=0;
+  try{
+    for(const c of plan.cats){                       // 분류: 위 단계부터 순서대로 (없는 것만 만든다)
+      if(ids.has(c.key))continue;
+      now.textContent='분류 만드는 중: '+c.name;
+      try{
+        const r=await libApi('library-admin',{action:'category.create',name:c.name,parentId:c.parent?ids.get(c.parent):null});
+        ids.set(c.key,r.category.id);
+      }catch(e){
+        if(e.status===409){await laReload();const pid=c.parent?ids.get(c.parent):null;const hit=LA.data.categories.find(x=>(x.parent_id||null)===(pid||null)&&x.name===c.name);if(hit)ids.set(c.key,hit.id);}
+        if(!ids.has(c.key))throw new Error('분류 "'+c.name+'"를 만들지 못했습니다: '+e.message);
+      }
+    }
+    const queue=plan.todo.slice(),total=queue.length;
+    const one=async d=>{
+      let err='';
+      for(let a=0;a<2;a++){
+        try{
+          const u=await libApi('library-upload-url',{fileName:d.file.name,size:d.file.size});
+          await laPut(u.uploadUrl,d.file,u.contentType,()=>{});
+          await libApi('library-admin',{action:'doc.register',r2Key:u.r2Key,title:d.title,categoryId:ids.get(d.catKey),visibility:'inherit'});
+          return '';
+        }catch(e){err=e.message||'오류';if([400,401,403,413].includes(e.status))break;await new Promise(r=>setTimeout(r,900*(a+1)));}
+      }
+      return err;
+    };
+    const worker=async()=>{
+      while(queue.length&&!LF.stop){
+        const d=queue.shift();now.textContent='올리는 중: '+d.title;
+        const err=await one(d);
+        done++;if(err)fails.push(d.file.webkitRelativePath+' — '+err);else okN++;
+        bar.style.width=Math.max(1,Math.round(done/total*100))+'%';
+        document.getElementById('laf-count').textContent=done+' / '+total+' (성공 '+okN+' · 실패 '+fails.length+')';
+      }
+    };
+    await Promise.all([worker(),worker(),worker()]);
+    const left=queue.length;
+    now.textContent=(LF.stop?'중단했습니다. ':'끝났습니다. ')+'올린 자료 '+okN+'개'+(fails.length?' · 실패 '+fails.length+'개':'')+(left?' · 아직 안 올린 파일 '+left+'개':'');
+    if(fails.length)document.getElementById('laf-sum').innerHTML='<b>실패한 파일</b><div class="la-pick" style="max-height:160px;margin-top:6px">'+fails.slice(0,100).map(x=>'<div style="padding:2px 0">'+libEsc(x)+'</div>').join('')+'</div><div style="margin-top:6px;color:var(--text3)">같은 폴더를 다시 고르면 실패한 파일만 이어서 올립니다.</div>';
+    else if(!left)document.getElementById('laf-sum').innerHTML='<b>모두 올렸습니다.</b>';
+    else document.getElementById('laf-sum').innerHTML='<b>중단했습니다.</b> 같은 폴더를 다시 고르면 남은 파일만 이어서 올립니다.';
+  }catch(e){
+    now.textContent='중단되었습니다: '+e.message;showToast(e.message,'error');
+  }finally{
+    window.onbeforeunload=null;LF.running=false;stop.style.display='none';
+    document.getElementById('laf-cancel').disabled=false;document.getElementById('laf-pick').disabled=false;
+    document.querySelectorAll('input[name="laf-root"]').forEach(r=>{r.disabled=false;});
+    try{await laReload();}catch(e){}
+  }
 }
 
 /* ── 공개 범위 + 허용 대상 ── */

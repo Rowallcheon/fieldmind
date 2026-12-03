@@ -165,6 +165,51 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
   await step('그룹 삭제', async () => {
     await page.click('.la-doc:has-text("신입 1기") button:has-text("삭제")'); await waitText('아직 자료실 전용 그룹이 없습니다');
   });
+  await step('폴더 통째로 올리기: 미리보기 → 분류·자료 생성 → 같은 폴더를 다시 고르면 건너뜀', async () => {
+    // (시험 도구가 한글 이름 파일의 내용을 비워 전달하는 한계가 있어 실제 올리기는 영문 이름으로 시험한다. 한글은 아래에서 따로 확인)
+    const os = require('os'), path = require('path');
+    const base = C.fs.mkdtempSync(path.join(os.tmpdir(), 'laf-')), root = path.join(base, 'chatbot'), pdf = C.fs.readFileSync(__dirname + '/sample.pdf');
+    const put = (rel, buf) => { const f = path.join(root, rel); C.fs.mkdirSync(path.dirname(f), { recursive: true }); C.fs.writeFileSync(f, buf || pdf); };
+    put('purifier/modelA/guide A.pdf'); put('purifier/modelA/install B.pdf'); put('purifier/modelB/repair C.pdf'); put('airpurifier/modelC/manual D.pdf');
+    put('purifier/modelA/detail/lower/deep E.pdf'); put('purifier/modelA/memo.xlsx', Buffer.from('x')); put('Thumbs.db', Buffer.from('x')); put('readme F.pdf');
+    const before = await overview(), oldCat = new Set(before.categories.map(c => c.id)), oldDoc = new Set(before.docs.map(d => d.id));   // 앞 단계에서 만든 것과 구분
+    await page.click('#la-tabs button[data-t="tree"]');
+    await page.click('button:has-text("📁 폴더 통째로 올리기")');
+    await page.setInputFiles('#laf-pick', root);
+    await page.waitForFunction(() => document.getElementById('laf-sum').textContent.includes('올릴 파일'), null, { timeout: 10000 });
+    const sum = await page.textContent('#laf-sum');
+    assert.ok(sum.includes('새로 만들 분류 6개 · 올릴 파일 5개'), sum);
+    assert.ok(sum.includes('.xlsx 1개') && sum.includes('최상위 파일 1개') && sum.includes('시스템 파일 1개') && sum.includes('합쳐'), sum);
+    assert.equal(await page.isEnabled('#laf-ok'), true);
+    await page.click('#laf-ok');
+    await page.waitForFunction(() => document.getElementById('laf-now').textContent.includes('끝났습니다'), null, { timeout: 60000 });
+    assert.ok((await page.textContent('#laf-now')).includes('올린 자료 5개'));
+    const all = await overview(), o = { categories: all.categories.filter(c => !oldCat.has(c.id)), docs: all.docs.filter(d => !oldDoc.has(d.id)) }, cn = o.categories.map(c => c.name + ':' + c.level).sort();
+    assert.deepEqual(cn, ['airpurifier:1', 'detail › lower:3', 'modelA:2', 'modelB:2', 'modelC:2', 'purifier:1']);
+    assert.deepEqual(o.docs.map(d => d.title).sort(), ['deep E', 'guide A', 'install B', 'manual D', 'repair C']);
+    assert.ok(o.docs.every(d => d.file_type === 'pdf' && d.is_latest && Number(d.file_size) > 1000));
+    const lvOf = t => all.categories.find(c => c.id === o.docs.find(x => x.title === t).category_id).level;
+    assert.equal(lvOf('guide A'), 2); assert.equal(lvOf('deep E'), 3);
+    // 같은 폴더를 다시 고르면 모두 건너뛴다 (이어서 올리기)
+    await page.evaluate(() => { document.getElementById('laf-pick').value = ''; }); await page.setInputFiles('#laf-pick', root);
+    await page.waitForFunction(() => document.getElementById('laf-sum').textContent.includes('올릴 파일 0개'), null, { timeout: 10000 });
+    const sum2 = await page.textContent('#laf-sum'); assert.ok(sum2.includes('이미 같은 제목의 자료가 있어 건너뜀: 5개') && sum2.includes('새로 만들 분류 0개'), sum2);
+    assert.equal(await page.isEnabled('#laf-ok'), false);
+    // 한글 폴더·파일 이름: 분류 이름과 제목이 그대로 계산된다 (가짜 파일 정보로 계획만 확인)
+    const kr = await page.evaluate(async () => {
+      const mk = p => { const f = new File([new Uint8Array(10)], p.split('/').pop()); Object.defineProperty(f, 'webkitRelativePath', { value: p }); return f; };
+      await lafPicked({ files: [mk('챗봇 자료/정수기/모델 A/가이드 (최종).pdf'), mk('챗봇 자료/정수기/모델 A/메모.xlsx'), mk('챗봇 자료/정수기/모델 B/교육.자료.PDF')] });
+      return { todo: LF.plan.todo.map(d => d.title).sort(), cats: LF.plan.cats.map(c => c.name + ':' + c.level) };
+    });
+    assert.deepEqual(kr.todo, ['가이드 (최종)', '교육.자료']); assert.deepEqual(kr.cats, ['정수기:1', '모델 A:2', '모델 B:2']);
+    await page.click('#laf-cancel');
+    // 정리
+    const t = await tok();
+    for (const d of o.docs) await C.api('library-admin', { action: 'doc.delete', id: d.id }, t);
+    for (const c of [...o.categories].sort((a, b) => b.level - a.level)) await C.api('library-admin', { action: 'category.delete', id: c.id }, t);
+    await page.evaluate(() => laReload());
+    C.fs.rmSync(base, { recursive: true, force: true });
+  });
   await step('대시보드 무료 사용량에 자료실 파일 저장공간이 표시된다', async () => {
     await page.click('#sb-dashboard'); await page.waitForFunction(() => document.getElementById('usage-bars').textContent.includes('자료실 파일 저장공간'), null, { timeout: 8000 });
     const t = await page.textContent('#usage-bars'); assert.ok(/자료 1건, 이전 버전 포함/.test(t) && /남음 100%/.test(t), t);

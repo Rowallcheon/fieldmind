@@ -45,8 +45,9 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
 
   await step('분류 트리는 처음에 모두 접혀 있고, 눌러서 펼치고, 모두 펼치기/모두 접기가 된다', async () => {
     await page.reload();                                                  // 새로 열기 = 처음 상태
-    await page.waitForSelector('#screen-admin.active, #login-id', { timeout: 20000 });
-    if (await page.isVisible('#login-id')) await C.chatLogin(page, 'admin', 'adminpw');   // 로그인 유지가 안 된 환경이면 다시 로그인
+    // 새로고침하면 로그인이 복원되는 동안 로그인 칸이 잠깐 보였다가 사라진다 → 복원될 시간을 주고, 안 되면 그때 로그인한다
+    const restored = await page.waitForSelector('#screen-admin.active', { timeout: 8000 }).then(() => true, () => false);
+    if (!restored) await C.chatLogin(page, 'admin', 'adminpw');
     await page.waitForSelector('#screen-admin.active', { timeout: 20000 });
     await page.click('#sb-library'); await page.waitForSelector('#la-body > .la-cat > .la-head .nm');
     assert.equal(await page.locator('#la-body .la-body').count(), 0, '펼쳐진 분류가 없어야 함');

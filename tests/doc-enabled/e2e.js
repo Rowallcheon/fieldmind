@@ -48,7 +48,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   await a.evaluate(() => { showPanel('docs'); const t = document.getElementById('doc-tree'); const open = () => document.querySelectorAll('.cat-models').forEach(x => x.classList.add('open')); new MutationObserver(open).observe(t, { childList: true }); open(); products.forEach((p, i) => p.models.forEach((m, j) => _docOpen.add(i + '-' + j))); renderDocTree(); });
   await a.waitForSelector('.dl-doc .dl-eye');
   ok(await a.$eval('#admin-avatar', e => getComputedStyle(e).display === 'none'), '관리자 화면 이름 앞의 동그란 첫 글자 표시가 없다');
-  { const pi = await a.$$eval('.p-icon', l => l.map(e => ({ svg: !!e.querySelector('svg'), txt: e.textContent.trim() }))); ok(pi.length === 8 && pi.every(x => x.svg && x.txt === ''), '관리자 화면 제목 옆 아이콘 8개가 모두 이모지 대신 심플한 선 아이콘(SVG)이다 (' + pi.length + '개)'); await a.screenshot({ path: path.join(OUT, 'admin-icons.png'), clip: { x: 230, y: 40, width: 700, height: 90 } }); }
+  { const pi = await a.$$eval('.p-icon', l => l.map(e => ({ svg: !!e.querySelector('svg'), txt: e.textContent.trim() }))); ok(pi.length === 9 && pi.every(x => x.svg && x.txt === ''), '관리자 화면 제목 옆 아이콘 9개가 모두 이모지 대신 심플한 선 아이콘(SVG)이다 (' + pi.length + '개)'); await a.screenshot({ path: path.join(OUT, 'admin-icons.png'), clip: { x: 230, y: 40, width: 700, height: 90 } }); }
   { const EMO = /[\u{1F300}-\u{1FAFF}☀-➿⭐]/u; const bad = [], sizes = [];
     for (const pn of ['dashboard', 'apikey', 'docs', 'users', 'logs']) {
       await a.evaluate(n => showPanel(n), pn); await a.waitForTimeout(250);

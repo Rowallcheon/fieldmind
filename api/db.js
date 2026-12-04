@@ -6,14 +6,16 @@
 const { HttpError, authenticate, readBody } = require('./_lib/http');
 const { makeDb } = require('./_lib/db');
 const { plan, execute } = require('./_lib/dbproxy');
+const { handleAi } = require('./_lib/ai');
 
 module.exports = async function (req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const fail = (status, message) => { res.statusCode = status; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.end(JSON.stringify({ message, code: 'PG' + status })); };
   try {
     if (req.method !== 'POST') throw new HttpError(405, '허용되지 않는 요청입니다.');
-    const db = makeDb();
     const body = await readBody(req, 4 * 1024 * 1024);
+    if (body && body.request && body.model && !body.path) return handleAi(req, res, body);   // /api/ai (vercel.json)
+    const db = makeDb();
     const user = await authenticate(req, db);
     const p = plan(body, user);
     const out = await execute(p, user, { db });

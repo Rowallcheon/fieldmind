@@ -1,5 +1,17 @@
 {
   "functions": {
-    "api/library-drive.js": { "maxDuration": 60 }
-  }
+    "api/library-drive.js": {
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/ai",
+      "destination": "/api/db"
+    },
+    {
+      "source": "/api/auth-session",
+      "destination": "/api/auth-password"
+    }
+  ]
 }

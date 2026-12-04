@@ -20,5 +20,11 @@ async function run({ body, user, db, req }) {
   return { ok: true };
 }
 
-module.exports = handler(run, { auth: 'user' });
+// /api/auth-session 도 여기로 온다(vercel.json). 비밀번호 변경은 항상 current·next 를 보내고, 로그인 복원은 빈 요청이다.
+const session = require('./_lib/auth-session');
+async function dispatch(ctx) {
+  const b = ctx.body || {};
+  return ('current' in b || 'next' in b) ? run(ctx) : session.run(ctx);
+}
+module.exports = handler(dispatch, { auth: 'user' });
 module.exports.run = run;

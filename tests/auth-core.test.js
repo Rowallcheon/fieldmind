@@ -190,3 +190,23 @@ test('허용 대상에 기존 그룹(group)을 넣으면 거절된다', async ()
   const db = { async update() { return [{ id: 1 }]; }, async select() { return []; } };
   await rejects(libAdmin.actions['access.set']({ db, body: { targetType: 'category', targetId: GID, visibility: 'restricted', subjects: [{ type: 'group', id: 'g1' }] } }), 400);
 });
+
+test('로그인 확인은 짧게 기억하고, 회원 관리 후에는 바로 다시 확인한다', async () => {
+  const { authenticate, clearAuthCache, signToken } = require('../api/_lib/http');
+  clearAuthCache();
+  let lookups = 0, row = { id: 'u9', name: '홍', role: 'user', status: 'active' };
+  const db = { select: async () => { lookups++; return row ? [row] : []; } };
+  const token = signToken({ uid: 'u9' });
+  const rq = { headers: { authorization: 'Bearer ' + token } };
+  const a = await authenticate(rq, db), b = await authenticate(rq, db);
+  assert.deepStrictEqual(a, { id: 'u9', name: '홍', role: 'user' }); assert.deepStrictEqual(b, a);
+  assert.strictEqual(lookups, 1, '두 번째 요청은 DB 조회 없이');
+  a.role = 'admin';                                      // 돌려준 객체를 바꿔도 기억된 값은 안전
+  assert.strictEqual((await authenticate(rq, db)).role, 'user');
+  row = { id: 'u9', name: '홍', role: 'admin', status: 'inactive' };
+  clearAuthCache();                                       // 회원 관리(user-admin) 직후
+  await assert.rejects(authenticate(rq, db), e => e.status === 401);
+  assert.strictEqual(lookups, 2);
+  row = null; clearAuthCache();
+  await assert.rejects(authenticate(rq, db), e => e.status === 401);
+});

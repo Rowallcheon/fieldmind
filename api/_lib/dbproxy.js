@@ -8,6 +8,7 @@ const { HttpError } = require('./http');
 const SUPER_ADMIN_ID = 'admin';
 const MAX_RESP_BYTES = 3 * 1024 * 1024;   // 서버 함수 응답 한도(4.5MB)보다 작게. 넘으면 나눠 보낸다
 const PAGE = 1000;                        // PostgREST 기본 최대 행 수
+const SOFT_RESP_BYTES = Math.floor(MAX_RESP_BYTES * 0.8);   // 큰 표를 모아 받다가 이만큼 차면 멈추고 나머지는 다음 요청으로
 const USER_COLS = ['id', 'name', 'dept', 'role', 'status', 'created_at', 'last_login'];
 
 // 권한 종류: user(로그인한 누구나) · own(관리자는 전체, 일반은 본인 행만) · scope(관리자는 전체, 일반은 내 그룹 범위만)
@@ -15,7 +16,7 @@ const USER_COLS = ['id', 'name', 'dept', 'role', 'status', 'created_at', 'last_l
 const TABLES = {
   products:       { select: 'scope', insert: 'admin', update: 'admin', delete: 'admin', pk: 'id', scope: ['id', 'pids'] },
   models:         { select: 'scope', insert: 'admin', update: 'admin', delete: 'admin', pk: 'id', scope: ['product_id', 'pids'] },
-  documents:      { select: 'scope', insert: 'admin', update: 'admin', delete: 'admin', pk: 'id', scope: ['model_id', 'mids'] },
+  documents:      { select: 'scope', insert: 'admin', update: 'admin', delete: 'admin', pk: 'id', scope: ['model_id', 'mids'], chunk: 100 },   // 본문이 커서 100줄씩 받아 모은다
   groups:         { select: 'scope', insert: 'admin', update: 'admin', delete: 'admin', pk: 'id', scope: ['id', 'gids'] },
   group_products: { select: 'scope', insert: 'admin', update: 'admin', delete: 'admin', pk: 'group_id,product_id', scope: ['group_id', 'gids'] },
   group_members:  { select: 'own',   insert: 'admin', update: 'admin', delete: 'admin', pk: 'group_id,user_id', owner: 'user_id' },
@@ -141,6 +142,7 @@ function plan(req, user) {
   if (op === 'select' && method === 'GET') {
     if (!params.has('order')) params.set('order', T.pk);   // 나눠 받을 때 빠짐·중복이 없도록 항상 정렬
     if (!params.has('limit')) params.set('limit', String(PAGE));
+    if (T.chunk) post.chunk = T.chunk;
   }
   return { kind: 'table', table, op, method, params, prefer, accept, body, post };
 }
@@ -189,6 +191,32 @@ function shape(rows, p, scopeSet) {
   return { rows, nextOffset };
 }
 
+/**
+ * 본문이 큰 표(문서)는 한 번에 1000줄을 읽어 3MB만 돌려주고 나머지를 버리면, 이어 받을 때마다 같은 데이터를 다시 읽게 된다.
+ * 그래서 서버 안에서 작은 단위(chunk)로 이어 읽다가 응답 한도에 가까워지면 멈추고, 어디까지 줬는지(x-next-offset)만 알려 준다.
+ * (서버와 DB는 같은 지역이라 작은 요청을 여러 번 해도 빠르다.)
+ */
+async function fetchChunked(p, base, headers, fetchImpl) {
+  const want = Number(p.params.get('limit')), off0 = Number(p.params.get('offset') || 0);
+  const rows = []; let size = 2, first = null, next = null;
+  while (rows.length < want) {
+    const lim = Math.min(p.post.chunk, want - rows.length);
+    const q = new URLSearchParams(p.params); q.set('offset', String(off0 + rows.length)); q.set('limit', String(lim));
+    const res = await fetchImpl(base + '?' + q.toString(), { method: 'GET', headers });
+    const text = await res.text();
+    if (!res.ok) return { res, text, next: null };            // 오류는 그대로 돌려준다
+    first = first || res;
+    let part;
+    try { part = JSON.parse(text); } catch (e) { return { res, text, next: null }; }
+    if (!Array.isArray(part)) return { res, text, next: null };
+    for (let i = 0; i < part.length; i++) rows.push(part[i]);
+    size += Buffer.byteLength(text);
+    if (part.length < lim) break;                              // 표 끝
+    if (rows.length < want && size >= SOFT_RESP_BYTES) { next = off0 + rows.length; break; }   // 가득 참 → 이어 받게 안내
+  }
+  return { res: first, text: JSON.stringify(rows), next };
+}
+
 /** 검사한 요청을 서비스 키로 보내고 { status, headers, body } 를 돌려준다 */
 async function execute(p, user, { env = process.env, fetchImpl = (...a) => fetch(...a), db } = {}) {
   const url = env.SUPABASE_URL, key = env.SUPABASE_SERVICE_ROLE_KEY;
@@ -204,8 +232,14 @@ async function execute(p, user, { env = process.env, fetchImpl = (...a) => fetch
   const headers = { apikey: key, 'Content-Type': 'application/json', Accept: p.accept };
   if (!key.startsWith('sb_')) headers.Authorization = 'Bearer ' + key;
   if (p.prefer.length) headers.Prefer = p.prefer.join(',');
-  const res = await fetchImpl(base + (qs ? '?' + qs : ''), { method: p.method, headers, body: p.body === undefined ? undefined : JSON.stringify(p.body) });
-  const text = p.method === 'HEAD' ? '' : await res.text();
+  let res, text, forcedNext = null;
+  if (p.post.chunk && p.method === 'GET') {
+    const got = await fetchChunked(p, base, headers, fetchImpl);
+    res = got.res; text = got.text; forcedNext = got.next;
+  } else {
+    res = await fetchImpl(base + (qs ? '?' + qs : ''), { method: p.method, headers, body: p.body === undefined ? undefined : JSON.stringify(p.body) });
+    text = p.method === 'HEAD' ? '' : await res.text();
+  }
   const out = { 'content-type': (res.headers.get && res.headers.get('content-type')) || 'application/json' };
   const cr = res.headers.get && res.headers.get('content-range');
   if (cr) out['content-range'] = cr;
@@ -217,7 +251,8 @@ async function execute(p, user, { env = process.env, fetchImpl = (...a) => fetch
     const one = shape([json], Object.assign({}, p, { op: 'one' }), scopeSet).rows[0];
     return { status: res.status, headers: out, body: JSON.stringify(one) };
   }
-  const { rows, nextOffset } = shape(json, p, scopeSet);
+  const shaped = shape(json, p, scopeSet), rows = shaped.rows;
+  const nextOffset = shaped.nextOffset !== null ? shaped.nextOffset : forcedNext;
   if (nextOffset !== null) out['x-next-offset'] = String(nextOffset);
   return { status: res.status, headers: out, body: JSON.stringify(rows) };
 }

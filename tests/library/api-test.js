@@ -50,9 +50,12 @@ async function upload(token, fileName, bytes, extra) {
   });
   await step('관리자 권한이 회수되면 이전 토큰으로 관리 불가', async () => {
     const t = await login('mgr', 'mgrpw');
+    const { clearAuthCache } = require('../../api/_lib/http');
     await shim.pool.query("update users set role='user' where id='mgr'");
+    clearAuthCache();                                  // 관리자 화면에서 권한을 바꾸면(user-admin) 같은 서버의 로그인 확인 기억은 바로 비워진다
     assert.equal((await api('library-admin', { action: 'overview' }, t)).status, 403);
     await shim.pool.query("update users set role='admin' where id='mgr'");
+    clearAuthCache();
   });
 
   console.log('[분류 관리]');

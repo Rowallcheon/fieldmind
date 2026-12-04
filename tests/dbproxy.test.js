@@ -118,3 +118,35 @@ test('응답이 크면 나눠 보낸다', async () => {
   assert.ok(Buffer.byteLength(out.body) <= MAX_RESP_BYTES);
   assert.strictEqual(p.params.get('order'), 'id');
 });
+
+test('큰 표(문서)는 서버 안에서 작게 이어 읽어, 이어 받아도 같은 데이터를 두 번 읽지 않는다', async () => {
+  const docs = Array.from({ length: 250 }, (_, i) => ({ id: 'c' + String(i).padStart(3, '0'), model_id: 'm1', content: 'x'.repeat(20000) }));   // 약 5MB
+  const log = [];
+  const f = fakeFetch({ documents: docs }, log);
+  let all = [], offset = 0, calls = 0;
+  for (;;) {   // 화면(_sbFetch)이 하는 대로 x-next-offset 이 있으면 이어서 요청
+    const q = 'select=*&order=id&offset=' + offset + '&limit=' + (1000 - all.length);
+    const out = await execute(plan(req('GET', 'documents', q), ADMIN), ADMIN, { env: ENV, fetchImpl: f, db: fakeDb });
+    calls++;
+    const rows = JSON.parse(out.body);
+    assert.ok(Buffer.byteLength(out.body) <= MAX_RESP_BYTES, '응답 한도 이내');
+    all = all.concat(rows);
+    const next = out.headers['x-next-offset'];
+    if (!next || all.length >= 1000) break;
+    offset = Number(next);
+  }
+  assert.strictEqual(all.length, 250);
+  assert.deepStrictEqual(all.map(r => r.id), docs.map(r => r.id), '빠짐·중복 없이 순서대로');
+  assert.ok(calls >= 2 && calls <= 3, '요청 횟수: ' + calls);
+  const asked = log.reduce((n, c) => n + Number(c.url.searchParams.get('limit')), 0);
+  assert.ok(asked <= 250 + 100, 'DB에 요청한 줄 수가 실제 줄 수에 가깝다(낭비 없음): ' + asked);
+  assert.ok(log.every(c => Number(c.url.searchParams.get('limit')) <= 100), 'DB 요청은 100줄 이하 단위');
+});
+
+test('작은 표와 일반 사용자의 문서 읽기는 그대로 한 번에 읽는다', async () => {
+  const log = [];
+  await execute(plan(req('GET', 'models', 'select=*'), ADMIN), ADMIN, { env: ENV, fetchImpl: fakeFetch(DATA, log), db: fakeDb });
+  assert.strictEqual(log.length, 1);
+  const out = await execute(plan(req('GET', 'documents', 'select=id,content&id=in.(d1,d2)'), USER), USER, { env: ENV, fetchImpl: fakeFetch(DATA), db: fakeDb });
+  assert.deepStrictEqual(JSON.parse(out.body), [{ id: 'd1', content: 'x' }]);   // 범위 밖 d2 는 걸러진다
+});

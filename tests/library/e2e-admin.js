@@ -43,6 +43,25 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
     assert.deepEqual(tops, ['제품 자료실', '교육과정']);
   });
 
+  await step('분류 트리는 처음에 모두 접혀 있고, 눌러서 펼치고, 모두 펼치기/모두 접기가 된다', async () => {
+    await page.reload();                                                  // 새로 열기 = 처음 상태
+    await page.waitForSelector('#screen-admin.active, #login-id', { timeout: 20000 });
+    if (await page.isVisible('#login-id')) await C.chatLogin(page, 'admin', 'adminpw');   // 로그인 유지가 안 된 환경이면 다시 로그인
+    await page.waitForSelector('#screen-admin.active', { timeout: 20000 });
+    await page.click('#sb-library'); await page.waitForSelector('#la-body > .la-cat > .la-head .nm');
+    assert.equal(await page.locator('#la-body .la-body').count(), 0, '펼쳐진 분류가 없어야 함');
+    assert.deepEqual(await page.$$eval('#la-body > .la-cat > .la-head .nm', e => e.map(x => x.textContent.trim())), ['▸ 제품 자료실', '▸ 교육과정']);
+    await page.click('.la-head:has-text("교육과정") .nm');
+    assert.equal(await page.locator('.la-head:has-text("신입 입문")').count(), 1, '하위 분류가 보임');
+    assert.equal(await page.locator('.la-head:has-text("1주차")').count(), 0, '그 아래 단계는 아직 접힘');
+    await page.click('button:has-text("모두 펼치기")');
+    assert.equal(await page.locator('.la-head:has-text("1주차")').count(), 1);
+    await page.click('button:has-text("모두 접기")');
+    assert.equal(await page.locator('#la-body .la-body').count(), 0);
+    assert.deepEqual(await page.$$eval('#la-body > .la-cat > .la-head .nm', e => e.map(x => x.textContent.trim())), ['▸ 제품 자료실', '▸ 교육과정']);
+    await page.click('button:has-text("모두 펼치기")');                    // 이어지는 시험을 위해 펼쳐 둔다
+  });
+
   console.log('[admin 계정: 자료 업로드]');
   await step('PDF 업로드(브라우저 → R2 직접): 제목 자동 입력, 진행 후 v1로 표시, 크기 기록', async () => {
     await page.click('.la-head:has-text("1주차") button:has-text("⬆ 자료")');

@@ -159,6 +159,18 @@ async function beat(t, enrollId, itemId, afterSec, body) {
     const q = (await shim.pool.query("select status,completed_at from course_enrollments where id=$1", [e1])).rows[0];
     assert.equal(q.status, 'completed'); assert.ok(q.completed_at);
   });
+  await step('학습 신호 한 번의 DB 요청은 4번 이하(부하 대비)', async () => {
+    const q = (await shim.pool.query("select 1")).rowCount;   // 연결 확인
+    assert.equal(q, 1);
+    await shim.pool.query("delete from course_progress where enrollment_id=$1", [e2]);
+    await beat(U2, e2, vid.id, 0, { pos: 0, playing: true });          // 첫 신호(진도 행 생성)
+    const realFetch = global.fetch; let n = 0;
+    global.fetch = (u, ...a) => { if (String(u).includes(':54330/')) n++; return realFetch(u, ...a); };
+    try { await beat(U2, e2, vid.id, 30, { pos: 30, playing: true }); } finally { global.fetch = realFetch; }
+    assert.ok(n <= 4, 'DB 요청 ' + n + '번');
+    await shim.pool.query("delete from course_progress where enrollment_id=$1", [e2]);
+    await shim.pool.query("update course_enrollments set status='assigned', started_at=null where id=$1", [e2]);
+  });
   await step('수료 후 목록·상세에 수료로 표시, 중지돼도 수료 기록은 보인다', async () => {
     let m = (await crs(U1, 'course.my')).json.courses[0]; assert.equal(m.status, 'completed'); assert.equal(m.pct, 100); assert.ok(m.completedAt);
     await adm(A, 'course.status', { id: course.id, status: 'stopped' });

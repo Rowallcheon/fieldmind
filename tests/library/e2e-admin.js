@@ -78,7 +78,7 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
   });
   if (C.fs.existsSync(__dirname + '/sample.webm')) await step('영상 업로드: 선택할 수 있고 목록에 영상으로 표시된다(확인 후 정리)', async () => {
     assert.ok((await page.getAttribute('#lau-file', 'accept')).includes('.mp4'));
-    assert.ok((await page.textContent('#modal-la-upload')).includes('500MB'));
+    assert.ok((await page.textContent('#modal-la-upload')).includes('2GB'));
     await page.click('button:has-text("⬆ 자료 올리기")');
     await page.setInputFiles('#lau-file', __dirname + '/sample.webm');
     await page.fill('#lau-name', '교육 영상 시험');

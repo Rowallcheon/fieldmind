@@ -95,12 +95,12 @@ async function upload(token, fileName, bytes, extra) {
     assert.equal(r.status, 200, JSON.stringify(r.json));
     d1 = r.json.doc; assert.equal(Number(d1.file_size), PDF.length); assert.equal(d1.file_type, 'pdf'); assert.equal(d1.uploader, 'admin');
   });
-  await step('영상(mp4/webm/mov): 500MB 이하만, 종류는 video, 열람 주소는 30분(PDF는 60초)', async () => {
-    const big = await api('library-upload-url', { fileName: 'a.mp4', size: 501 * 1024 * 1024 }, A);
+  await step('영상(mp4/webm/mov): 2GB 이하만, 종류는 video, 열람 주소는 30분(PDF는 60초)', async () => {
+    const big = await api('library-upload-url', { fileName: 'a.mp4', size: 2 * 1024 * 1024 * 1024 + 1 }, A);
     assert.equal(big.status, 413); assert.ok(big.json.error.includes('720p'));
     for (const [n, mime] of [['a.mp4', 'video/mp4'], ['a.webm', 'video/webm'], ['a.mov', 'video/quicktime']]) {
       const u = await api('library-upload-url', { fileName: n, size: 1000 }, A);
-      assert.equal(u.status, 200, n); assert.equal(u.json.fileType, 'video'); assert.equal(u.json.contentType, mime); assert.equal(u.json.maxBytes, 500 * 1024 * 1024);
+      assert.equal(u.status, 200, n); assert.equal(u.json.fileType, 'video'); assert.equal(u.json.contentType, mime); assert.equal(u.json.maxBytes, 2 * 1024 * 1024 * 1024);
     }
     assert.equal((await api('library-upload-url', { fileName: 'b.pdf', size: 101 * 1024 * 1024 }, A)).status, 413, 'PDF 한도는 그대로 100MB');
     const r = await upload(A, '교육 영상.webm', Buffer.from('fake video bytes'), { categoryId: c3.id });

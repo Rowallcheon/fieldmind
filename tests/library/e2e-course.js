@@ -122,13 +122,14 @@ const VID = C.OUT + '/course12.webm';
     await page.waitForSelector('#lv-pagebox canvas', { timeout: 15000 });
     await page.evaluate(() => { const st = document.getElementById('lv-stage'); st.scrollTop = st.scrollHeight; st.dispatchEvent(new Event('scroll')); });
     await page.waitForFunction(() => document.getElementById('lv-pageno').textContent.split(' / ')[0] === document.getElementById('lv-pageno').textContent.split(' / ')[1]);
-    let st = null;                                       // 서버 기록으로 수료될 때까지 최대 25초 기다린다(학습 신호는 10초마다)
-    for (let i = 0; i < 25 && st !== 'completed'; i++) {
+    await page.waitForTimeout(4500);                     // 최소 열람 시간(3초) 이상 열어 둔 뒤 닫는다 — 닫을 때 마지막 신호가 전달된다(정기 신호는 30초 간격)
+    await page.click('#lib-viewer button[aria-label="닫기"]');
+    let st = null;                                       // 서버 기록으로 수료될 때까지 최대 10초 기다린다
+    for (let i = 0; i < 10 && st !== 'completed'; i++) {
       await page.waitForTimeout(1000);
       st = await page.evaluate(async () => { const r = await fetch('/api/course', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + libToken }, body: JSON.stringify({ action: 'course.my' }) }); return (await r.json()).courses[0].status; });
     }
     assert.equal(st, 'completed');
-    await page.click('#lib-viewer button[aria-label="닫기"]');
     await page.waitForSelector('.crs-ok');
     assert.ok((await page.textContent('#crs-body')).includes('수료했습니다'));
     await page.screenshot({ path: C.OUT + '/e2e_course_done.png' });

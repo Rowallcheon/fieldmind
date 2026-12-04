@@ -1397,7 +1397,7 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
 </div></div>
 <div class="modal-overlay" id="modal-la-upload"><div class="modal" style="max-width:480px;">
   <div class="modal-title" id="lau-title">자료 올리기</div>
-  <div class="form-group"><label class="form-label">파일 (PDF·이미지 100MB 이하 / 영상 MP4·WEBM·MOV 500MB 이하)</label><input class="form-input" id="lau-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,image/gif,.pdf,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" onchange="laUploadPicked()"></div>
+  <div class="form-group"><label class="form-label">파일 (PDF·이미지 100MB 이하 / 영상 MP4·WEBM·MOV 2GB 이하)</label><input class="form-input" id="lau-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,image/gif,.pdf,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" onchange="laUploadPicked()"></div>
   <div class="form-group"><label class="form-label">제목</label><input class="form-input" id="lau-name" maxlength="200" autocomplete="off"></div>
   <div class="form-group" id="lau-cat-wrap"><label class="form-label">분류 위치</label><select class="form-input" id="lau-cat"></select></div>
   <div class="form-group" id="lau-vis-wrap"><label class="form-label">공개 범위</label>
@@ -6683,10 +6683,9 @@ function crsStartTracking(r,run){
       const lim=Math.max(T.maxPos,T.local);
       if(v.currentTime>lim+1.5){v.currentTime=lim;showToast('앞으로 건너뛸 수 없습니다. 본 곳까지만 이동할 수 있어요.','error');}
     };
-    T.timer=setInterval(()=>{if(!v.paused&&!v.ended)crsVideoBeat('tick');},10000);
+    T.timer=setInterval(()=>{if(!v.paused&&!v.ended)crsVideoBeat('tick');},30000);       // 서버 부담을 줄이려고 30초마다 (시작·정지·끝·닫을 때는 바로 보낸다)
   }else{
-    const send=()=>{if(LIBV.page>=LIBV.pages)T.reached=true;crsBeat({pos:LIBV.page,playing:document.visibilityState==='visible',reachedEnd:T.reached});};
-    send();T.timer=setInterval(send,10000);
+    T.isDoc=true;crsDocBeat(true);T.timer=setInterval(()=>crsDocBeat(true),30000);
   }
 }
 function crsVideoBeat(kind){
@@ -6700,6 +6699,7 @@ function crsStopTracking(){          // 뷰어를 닫을 때: 마지막 신호�
   LIBV.ctx=null;
   const T=ctx.track;if(!T)return;
   clearInterval(T.timer);
+  if(!LIBV.video&&LIBV.page>=LIBV.pages)T.reached=true;
   const v=libV('lv-vplayer');
   crsBeatFor(ctx,{pos:LIBV.video?(v?v.currentTime:0):LIBV.page,playing:false,reachedEnd:T.reached}).finally(()=>crsAfterClose(ctx));
 }
@@ -6707,8 +6707,22 @@ function crsAfterClose(ctx){
   if(!ctx.changed||LIBV.open)return;
   if(CRS.enroll===ctx.enroll&&document.getElementById('screen-course').classList.contains('active'))crsOpenCourse(ctx.enroll);
 }
-document.addEventListener('visibilitychange',()=>{               // 화면을 벗어나면 영상을 멈춘다(보지 않는 동안은 인정되지 않는다)
-  if(document.visibilityState==='hidden'&&LIBV.ctx&&LIBV.video){const v=libV('lv-vplayer');if(v&&!v.paused)v.pause();}
+function crsDocBeat(playing){                                      // 자료(PDF·이미지) 신호: 끝까지 넘겼는지 함께 알린다
+  const T=LIBV.ctx&&LIBV.ctx.track;if(!T)return;
+  if(LIBV.page>=LIBV.pages)T.reached=true;
+  crsBeat({pos:LIBV.page,playing:!!playing&&document.visibilityState==='visible',reachedEnd:T.reached});
+}
+document.addEventListener('visibilitychange',()=>{                  // 화면을 벗어나면 영상을 멈추고(자료는 정지 신호), 보지 않는 동안은 인정되지 않는다
+  const T=LIBV.ctx&&LIBV.ctx.track;if(!T)return;
+  if(document.visibilityState==='hidden'){
+    if(LIBV.video){const v=libV('lv-vplayer');if(v&&!v.paused)v.pause();}
+    else if(T.isDoc)crsDocBeat(false);
+  }else if(T.isDoc&&!LIBV.video)crsDocBeat(true);                   // 돌아오면 이어서 시간을 인정하기 시작
+});
+window.addEventListener('pagehide',()=>{                            // 탭·브라우저를 닫거나 떠날 때 마지막 신호 (keepalive 요청이라 페이지가 닫혀도 전달된다)
+  const T=LIBV.ctx&&LIBV.ctx.track;if(!T)return;
+  if(LIBV.video){const v=libV('lv-vplayer');crsBeat({pos:v?v.currentTime:0,playing:false});}
+  else if(T.isDoc)crsDocBeat(false);
 });
 
 /* ════════ 교육과정 관리 (관리자) — 설계: docs/교육과정_설계서.md ════════
@@ -6824,7 +6838,7 @@ function caDrawItems(){
         +(i.file_type!=='video'?'<button class="btn btn-ghost" onclick="caItemMin(\''+i.id+'\')">최소시간</button>':'')
         +'<button class="btn btn-danger" onclick="caItemDel(\''+i.id+'\')">삭제</button></div></div>').join(''):'<div class="la-empty">아직 영상·자료가 없습니다. 아래에서 올려 주세요.</div>')
     +'</div></div>'
-    +'<div class="usage-card" style="margin-top:14px;"><div class="form-group"><label class="form-label">영상·자료 올리기 (여러 개 선택 가능 · PDF·이미지 100MB 이하 / 영상 MP4·WEBM·MOV 500MB 이하)</label>'
+    +'<div class="usage-card" style="margin-top:14px;"><div class="form-group"><label class="form-label">영상·자료 올리기 (여러 개 선택 가능 · PDF·이미지 100MB 이하 / 영상 MP4·WEBM·MOV 2GB 이하)</label>'
     +'<input class="form-input" id="ca-file" type="file" multiple accept="application/pdf,image/png,image/jpeg,image/webp,image/gif,.pdf,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"></div>'
     +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><label style="font-size:13px;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="ca-req" checked> 필수 항목으로 올리기</label>'
     +'<button class="btn btn-primary" id="ca-upbtn" onclick="caUpload()">올리기</button><span id="ca-upmsg" class="la-note" style="margin:0;"></span></div></div>';
@@ -6856,7 +6870,7 @@ async function caUpload(){
   try{
     for(let n=0;n<files.length;n++){
       const f=files[n],isVid=/\.(mp4|webm|mov)$/i.test(f.name),label='('+(n+1)+'/'+files.length+') '+f.name;
-      if(isVid&&f.size>500*1024*1024)throw new Error(f.name+': 영상은 500MB 이하만 올릴 수 있습니다. 720p·H.264 정도로 줄여 주세요.');
+      if(isVid&&f.size>2*1024*1024*1024)throw new Error(f.name+': 영상은 2GB 이하만 올릴 수 있습니다. 720p·H.264 정도로 줄여 주세요.');
       if(!isVid&&f.size>100*1024*1024)throw new Error(f.name+': 파일은 100MB 이하만 올릴 수 있습니다.');
       msg.textContent=label+' 준비 중...';
       const dur=isVid?await caVideoDuration(f):undefined;
@@ -7132,7 +7146,7 @@ async function laUploadStart(){
   if(!f){showToast('파일을 선택해 주세요.','error');return;}
   if(!title){showToast('제목을 입력해 주세요.','error');return;}
   const isVid=/\.(mp4|webm|mov)$/i.test(f.name);
-  if(isVid&&f.size>500*1024*1024){showToast('영상은 500MB 이하만 올릴 수 있습니다. 720p·H.264 정도로 줄여서 올려 주세요. ('+Math.round(f.size/1048576)+'MB)','error');return;}
+  if(isVid&&f.size>2*1024*1024*1024){showToast('영상은 2GB 이하만 올릴 수 있습니다. 720p·H.264 정도로 줄여서 올려 주세요. ('+Math.round(f.size/1048576)+'MB)','error');return;}
   if(!isVid&&f.size>100*1024*1024){showToast('파일은 100MB 이하만 올릴 수 있습니다.','error');return;}
   const ok=document.getElementById('lau-ok'),cancel=document.getElementById('lau-cancel'),prog=document.getElementById('lau-prog'),bar=document.getElementById('lau-bar');
   ok.disabled=true;cancel.disabled=true;prog.style.display='block';bar.style.width='2%';
@@ -7249,7 +7263,7 @@ function lafPlan(){
     if(LF.mode==='drive'&&LF.tops&&!incl&&dirs.length&&!LF.tops.has(dirs[0]))continue;   // 가져올 폴더로 고르지 않은 대그룹
     if(!dirs.length){skip.noCat.push(file);continue;}
     if(f.size<=0){skip.empty.push(file);continue;}
-    if(f.size>(type==='video'?500:100)*1048576){skip.big.push(file+' ('+Math.round(f.size/1048576)+'MB)');continue;}
+    if(f.size>(type==='video'?2048:100)*1048576){skip.big.push(file+' ('+Math.round(f.size/1048576)+'MB)');continue;}
     if(dirs.length>3){dirs=[dirs[0],dirs[1],dirs.slice(2).join(' › ')];skip.deep++;}
     const title=file.slice(0,dot).trim();
     if(!title||title.length>200||dirs.some(x=>!x||x.length>100)){skip.long.push(f.webkitRelativePath);continue;}
@@ -7283,7 +7297,7 @@ function lafPlan(){
   if(skip.deep)warn.push('4단계 이상 폴더의 파일 '+skip.deep+'개는 3번째 분류 이름에 "A › B"로 합쳐 올립니다');
   const tk=Object.keys(skip.types);if(tk.length)warn.push('올릴 수 없는 형식이라 건너뜀: '+tk.map(k=>'.'+k+' '+skip.types[k]+'개').join(', '));
   if(skip.noCat.length)warn.push('분류가 될 폴더가 없는 최상위 파일 '+skip.noCat.length+'개는 건너뜀 (위에서 "선택한 폴더도 대그룹으로"를 고르면 올릴 수 있습니다)');
-  if(skip.big.length)warn.push('용량 초과(PDF·이미지 100MB, 영상 500MB)로 건너뜀:<br>'+L(skip.big,8));
+  if(skip.big.length)warn.push('용량 초과(PDF·이미지 100MB, 영상 2GB)로 건너뜀:<br>'+L(skip.big,8));
   if(skip.long.length)warn.push('이름이 너무 길어 건너뜀:<br>'+L(skip.long,5));
   if(skip.dup.length)warn.push('같은 폴더에 같은 제목이 겹쳐 건너뜀:<br>'+L(skip.dup,5));
   if(skip.empty.length)warn.push('빈 파일이라 건너뜀: '+skip.empty.length+'개');

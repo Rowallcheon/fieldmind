@@ -217,7 +217,9 @@ const actions = {
 /** 관리 함수에서 호출: 'course.*' / 'item.*' / 'enroll.*' 이면 처리하고, 아니면 undefined */
 async function handle(ctx) {
   const fn = actions[ctx.body && ctx.body.action];
-  return fn ? fn(ctx) : undefined;
+  if (!fn) return undefined;
+  try { return await fn(ctx); }
+  finally { require('./course-cache').clear(); }   // 관리자가 바꾼 내용이 수강자 쪽 기억에 남지 않도록 (같은 서버에서는 바로)
 }
 
 module.exports = { handle, actions, KEY_RE };

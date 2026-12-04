@@ -123,6 +123,21 @@ test('항목 진행률은 영상 위치 비율', () => {
   assert.equal(itemFraction(VIDEO, null), 0);
 });
 
+test('30초 간격 신호로도 정상 재생하면 완료 (서버 부담을 줄인 간격)', () => {
+  const r = play(VIDEO, 100, 30);
+  const r2 = run(VIDEO, [[0, 0, true], [30, 30, true], [30, 60, true], [30, 90, true], [10, 100, false, { ended: true }]]);
+  assert.equal(r2.done, true, JSON.stringify(r2));
+  assert.ok(r.watched_sec >= 89);
+});
+
+test('신호 간격이 60초를 넘으면 그 구간은 인정되지 않고, 60초 이내면 최대 35초까지 인정', () => {
+  const a = run(VIDEO, [[0, 0, true], [61, 61, true]]);
+  assert.equal(a.watched_sec, 0);
+  const b = run(VIDEO, [[0, 0, true], [55, 55, true]]);
+  assert.equal(b.watched_sec, 35);
+  assert.ok(b.max_pos <= 37);
+});
+
 test('기한 계산', () => {
   assert.equal(dueAtFrom(null, T0), null);
   assert.equal(dueAtFrom(7, T0), new Date(T0 + 7 * 86400000).toISOString());

@@ -1836,6 +1836,8 @@ async function authLogin(id, pw){
 }
 // 일반 사용자: 내 그룹 → 허용된 제품군 → 그 제품군의 모델·문서 제목만
 async function loadUserData(u){
+  const noticesP = dbQ('notices');       // 내 그룹과 상관없는 읽기는 처음부터 함께 보낸다
+  const inqP = dbQFx('inquiries', '*', function(q){ return q.eq('user_id', u.id); });
   const gm = (await dbQFx('group_members', '*', function(q){ return q.eq('user_id', u.id); })).filter(function(r){ return r.user_id === u.id; });
   const gids = [...new Set(gm.map(function(r){ return r.group_id; }))];
   let gRows = [], gpRows = [];
@@ -1859,16 +1861,15 @@ async function loadUserData(u){
   }
   products = buildProducts(pRows, mRows, dRows);
   users = [u]; chatLogs = [];
-  const nRows = await dbQ('notices');
+  const nRows = await noticesP;
   notices = nRows.map(mapNotice);
-  const iqRows = (await dbQFx('inquiries', '*', function(q){ return q.eq('user_id', u.id); })).filter(function(r){ return r.user_id === u.id; });
+  const iqRows = (await inqP).filter(function(r){ return r.user_id === u.id; });
   inquiries = iqRows.map(mapInquiry);
 }
 // 로그인·복원 직후: 관리자는 전체, 일반 사용자는 내 것만 불러온다
 async function loadSessionData(u){
-  if(!GEMINI_API_KEY) await loadSettings();
   if(u.role === 'admin'){ await loadAllData({quiet: true}); return users.find(function(x){ return x.id === u.id; }) || u; }
-  await loadUserData(u);
+  await Promise.all([loadUserData(u), GEMINI_API_KEY ? null : loadSettings()]);
   return u;
 }
 async function dbUps(table, row, col) {
@@ -1968,42 +1969,38 @@ async function loadAllData(opts) {
   var quiet = !!(opts && opts.quiet);
   if (!quiet) showLoadingOverlay(true);
   try {
-    users = await dbQAll('users', ['id'], USER_COLS);      // 비밀번호 열(pw, pw_hash)은 읽지 않는다
-    var nRows = await dbQ('notices');
-    notices = nRows.map(mapNotice);
-    var iqRows = await dbQ('inquiries');
-    inquiries = iqRows.map(mapInquiry);
-    var pRows = await dbQ('products');
-    var mRows = await dbQ('models');
-    var dRows = await dbQ('documents');
-    products = buildProducts(pRows, mRows, dRows);
-    await loadSettings();
+    // 서로 상관없는 읽기는 한꺼번에 보낸다 (서버를 거치므로 하나씩 기다리면 왕복 시간이 그대로 합쳐진다)
+    var coreP = Promise.all([
+      dbQAll('users', ['id'], USER_COLS),                  // 비밀번호 열(pw, pw_hash)은 읽지 않는다
+      dbQ('notices'), dbQ('inquiries'), dbQ('products'), dbQ('models'), dbQ('documents'), loadSettings()
+    ]);
+    var logP = dbQAll('chat_logs', ['id']).then(null, function(cle){ console.warn('chat_logs 로드 실패:', cle); return null; });   // chat_logs DB에서 로드
+    var grpP = Promise.all([dbQ('groups'), dbQAll('group_members', ['group_id','user_id']), dbQ('group_products')])
+      .then(null, function(ge){ console.warn('그룹 테이블 로드 실패 (테이블 미생성 가능성):', ge); return null; });   // 테이블 없어도 오류 없이 진행
+    var core = await coreP;
+    users = core[0];
+    notices = core[1].map(mapNotice);
+    inquiries = core[2].map(mapInquiry);
+    products = buildProducts(core[3], core[4], core[5]);
 
-    // chat_logs DB에서 로드 (최근 500건)
-    try {
-      var clRows = await dbQAll('chat_logs', ['id']);
-      chatLogs = clRows.map(function(l){
-        return {
-          ts: l.ts,
-          time: l.ts ? fmtT(l.ts) : (l.created_at||'').slice(0,16).replace('T',' '),
-          user: l.user_name||'',
-          cat:  l.cat||'',
-          model: l.model_name||'',
-          q:    l.question||'',
-          ref:  l.ref_doc||'—',
-          ok:   l.is_ok !== false
-        };
-      }).sort(function(a,b){ return (b.ts||0)-(a.ts||0); });
-    } catch(cle){
-      console.warn('chat_logs 로드 실패:', cle);
-      chatLogs = [];
-    }
+    var clRows = await logP;
+    chatLogs = !clRows ? [] : clRows.map(function(l){
+      return {
+        ts: l.ts,
+        time: l.ts ? fmtT(l.ts) : (l.created_at||'').slice(0,16).replace('T',' '),
+        user: l.user_name||'',
+        cat:  l.cat||'',
+        model: l.model_name||'',
+        q:    l.question||'',
+        ref:  l.ref_doc||'—',
+        ok:   l.is_ok !== false
+      };
+    }).sort(function(a,b){ return (b.ts||0)-(a.ts||0); });
 
-    // 그룹 로드 (테이블 없어도 오류 없이 진행)
-    try {
-      var gRows  = await dbQ('groups');
-      var gmRows = await dbQAll('group_members', ['group_id','user_id']);
-      var gpRows = await dbQ('group_products');
+    var g = await grpP;
+    if (!g) groups = [];
+    else {
+      var gRows = g[0], gmRows = g[1], gpRows = g[2];
       groups = gRows.map(function(g){
         return {
           id: g.id, name: g.name, directChat: g.direct_chat === true,
@@ -2011,9 +2008,6 @@ async function loadAllData(opts) {
           memberIds: gmRows.filter(function(r){ return r.group_id===g.id; }).map(function(r){ return r.user_id; })
         };
       });
-    } catch(ge) {
-      console.warn('그룹 테이블 로드 실패 (테이블 미생성 가능성):', ge);
-      groups = [];
     }
   } catch(e) {
     console.error('loadAllData:', e);

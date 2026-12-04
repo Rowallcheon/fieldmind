@@ -67,15 +67,25 @@ async function readBody(req, maxBytes = 1024 * 1024) {
 }
 
 // 로그인한 사용자 확인: 토큰 검증 후, 회원 정보를 DB에서 다시 읽어 상태/권한을 최신으로 맞춤
+// 요청마다 회원 표를 조회하지 않도록, 확인된 회원을 같은 서버 안에서 잠깐(기본 10초) 기억한다. 화면 로딩처럼 몰려오는 요청만 덜어 주는 짧은 시간이다.
+// 권한·상태를 바꾸면(관리자 화면) 같은 서버에서는 바로 비우고, 다른 서버에서는 최대 이 시간만큼 늦게 반영된다.
+const AUTH_TTL_MS = Number(process.env.AUTH_CACHE_MS === undefined ? 10000 : process.env.AUTH_CACHE_MS);
+const authCache = new Map();
+function clearAuthCache() { authCache.clear(); }
+
 async function authenticate(req, db) {
   const h = (req.headers && (req.headers.authorization || req.headers.Authorization)) || '';
   const m = /^Bearer\s+(.+)$/i.exec(h);
   const payload = m ? verifyToken(m[1].trim()) : null;
   if (!payload || !payload.uid) throw new HttpError(401, '로그인이 필요합니다. 다시 로그인해 주세요.');
+  const now = Date.now(), hit = AUTH_TTL_MS > 0 ? authCache.get(payload.uid) : null;
+  if (hit && hit.exp > now) return Object.assign({}, hit.user);
   const rows = await db.select('users', { select: 'id,name,role,status', filters: [['id', 'eq', payload.uid]], limit: 1 });
   const u = rows[0];
-  if (!u || u.status !== 'active') throw new HttpError(401, '로그인이 필요합니다. 다시 로그인해 주세요.');
-  return { id: u.id, name: u.name, role: u.role === 'admin' ? 'admin' : 'user' };
+  if (!u || u.status !== 'active') { authCache.delete(payload.uid); throw new HttpError(401, '로그인이 필요합니다. 다시 로그인해 주세요.'); }
+  const user = { id: u.id, name: u.name, role: u.role === 'admin' ? 'admin' : 'user' };
+  if (AUTH_TTL_MS > 0) { if (authCache.size > 5000) authCache.clear(); authCache.set(payload.uid, { user, exp: now + AUTH_TTL_MS }); }
+  return Object.assign({}, user);
 }
 
 /**
@@ -115,4 +125,4 @@ function handler(run, opts = {}) {
   };
 }
 
-module.exports = { HttpError, handler, authenticate, signToken, verifyToken, safeEqual, readBody, TOKEN_TTL_SEC };
+module.exports = { HttpError, handler, authenticate, clearAuthCache, signToken, verifyToken, safeEqual, readBody, TOKEN_TTL_SEC };

@@ -6,7 +6,7 @@
 //  op 'status'  { ids:[…], status:'active'|'inactive' }      → { changed:n }
 // 규칙: 관리자 권한(role=admin)을 주거나 관리자 계정을 고치는 것은 최종관리자(admin)만 할 수 있다.
 //       본인 계정은 삭제·비활성화·권한 변경을 할 수 없고, 최종관리자 계정의 아이디는 바꿀 수 없다.
-const { handler, HttpError } = require('./_lib/http');
+const { handler, HttpError, clearAuthCache } = require('./_lib/http');
 const { SUPER_ADMIN_ID } = require('./_lib/auth');
 
 const MAX_CREATE = 200, MAX_IDS = 500, CHUNK = 100;
@@ -136,7 +136,7 @@ const ops = {
 async function run(ctx) {
   const op = ctx.body && ctx.body.op;
   if (typeof op !== 'string' || !Object.prototype.hasOwnProperty.call(ops, op)) throw new HttpError(400, '지원하지 않는 요청입니다.');
-  return ops[op](ctx);
+  try { return await ops[op](ctx); } finally { clearAuthCache(); }   // 권한·상태·아이디를 바꿨을 수 있으니 로그인 확인 기억을 비운다
 }
 
 module.exports = handler(run, { auth: 'admin' });

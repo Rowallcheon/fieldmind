@@ -287,6 +287,8 @@ const actions = {
 };
 
 async function run(ctx) {
+  const course = await require('./_lib/course-admin').handle(ctx);   // 교육과정 관리 (action 'course.*' 'item.*' 'enroll.*')
+  if (course !== undefined) return course;
   const fn = actions[ctx.body && ctx.body.action];
   if (!fn) throw new HttpError(400, '알 수 없는 요청입니다.');
   return fn(ctx);

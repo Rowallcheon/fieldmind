@@ -26,7 +26,7 @@ async function run({ body, r2 }) {
   }
 
   const year = new Date().getUTCFullYear();
-  const r2Key = 'library/' + year + '/' + crypto.randomUUID() + '.' + ext;
+  const r2Key = (body.area === 'course' ? 'course/' : 'library/') + year + '/' + crypto.randomUUID() + '.' + ext;
   return {
     uploadUrl: r2.presign('PUT', r2Key, fileType === 'video' ? VIDEO_UPLOAD_TTL_SEC : UPLOAD_TTL_SEC),
     r2Key, fileType, contentType: MIME[ext], expiresIn: fileType === 'video' ? VIDEO_UPLOAD_TTL_SEC : UPLOAD_TTL_SEC, maxBytes: max,

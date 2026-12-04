@@ -341,7 +341,7 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
 .voice-status-bar{font-size:11px;color:var(--info);text-align:center;margin-top:4px;min-height:16px;}
 .bnav{border-top:1px solid var(--border);background:var(--bg2);display:flex;padding-bottom:env(safe-area-inset-bottom);}
 /* 대화이력·공지·마이페이지·자료실처럼 내용이 길어 화면이 스크롤되는 곳에서도 아래 메뉴 바는 화면 맨 아래에 항상 붙어 있다 */
-#screen-history>.bnav,#screen-notice>.bnav,#screen-mypage>.bnav,#screen-library>.bnav{position:sticky;bottom:0;z-index:30;margin-top:auto;}
+#screen-history>.bnav,#screen-notice>.bnav,#screen-mypage>.bnav,#screen-library>.bnav,#screen-course>.bnav{position:sticky;bottom:0;z-index:30;margin-top:auto;}
 .bnav-btn{flex:1;padding:10px 4px;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;border:none;cursor:pointer;font-size:10px;color:var(--text3);font-family:var(--font);transition:color .2s;}
 .bnav-btn.active{color:var(--accent);}
 .bnav-btn svg{width:20px;height:20px;}
@@ -657,6 +657,30 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
 .la-vis.all{color:#1f8a3a;border-color:#bfe3c9;background:#eaf7ee;}
 .la-vis.restricted{color:#b87500;border-color:#f0d9a8;background:#fff6e0;}
 .la-empty{padding:12px;font-size:12px;color:var(--text3);}
+
+/* 교육과정(나의 강의실·교육과정 관리) */
+.crs-card{display:block;width:100%;text-align:left;padding:14px 16px;border:1px solid var(--border);border-radius:14px;background:var(--bg2);cursor:pointer;margin-bottom:10px;font-family:var(--font);color:var(--text);}
+.crs-card:active{background:var(--bg3);}
+.crs-card .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;}
+.crs-card .tt,.crs-head .tt{font-size:15px;font-weight:700;overflow-wrap:anywhere;}
+.crs-card .ds,.crs-head .ds{font-size:12px;color:var(--text2);margin-top:4px;line-height:1.5;overflow-wrap:anywhere;}
+.crs-bar{height:8px;border-radius:6px;background:var(--bg4);overflow:hidden;margin:10px 0 6px;}
+.crs-bar i{display:block;height:100%;background:var(--accent);border-radius:6px;transition:width .3s;}
+.crs-done .crs-bar i{background:var(--success);}
+.crs-card .mt,.crs-head .mt{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--text3);flex-wrap:wrap;}
+.crs-due.late{color:var(--danger);font-weight:700;}
+.crs-head{padding:14px 16px;border:1px solid var(--border);border-radius:14px;background:var(--bg2);margin-bottom:10px;}
+.crs-ok{padding:12px 14px;border-radius:12px;background:rgba(63,185,80,.12);color:#1f7a34;font-weight:700;font-size:14px;margin:10px 0;}
+.st{font-size:11px;font-weight:700;border-radius:10px;padding:2px 8px;background:var(--bg3);color:var(--text2);}
+.st-in_progress{background:rgba(45,95,143,.12);color:var(--accent);}
+.st-completed{background:rgba(63,185,80,.15);color:#1f7a34;}
+.crs-item.done .tt{color:var(--text2);}
+.ca-pick{display:flex;flex-wrap:wrap;gap:6px 14px;max-height:220px;overflow-y:auto;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg2);}
+.ca-pick label{display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;min-width:150px;}
+.ca-tbl{width:100%;border-collapse:collapse;font-size:12px;}
+.ca-tbl th,.ca-tbl td{padding:7px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle;white-space:nowrap;}
+.ca-tbl th{font-size:11px;color:var(--text3);background:var(--bg3);}
+.ca-tbl .mt{font-size:10px;color:var(--text3);}
 .la-table{width:100%;border-collapse:collapse;font-size:12px;}
 .la-table th,.la-table td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;overflow-wrap:anywhere;}
 .la-table th{color:var(--text3);font-weight:700;font-size:11px;}
@@ -746,14 +770,14 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
       <div class="chat-hint-txt" id="chat-hint-txt"></div>
     </div>
   </div>
-  <div class="bnav"><button class="bnav-btn active" onclick="switchTab('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>챗봇</button><button class="bnav-btn" onclick="switchTab('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>대화이력</button><button class="bnav-btn" onclick="switchTab('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지</button><button class="bnav-btn" onclick="switchTab('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>자료실</button><button class="bnav-btn" onclick="switchTab('mypage')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>마이페이지</button></div>
+  <div class="bnav"><button class="bnav-btn active" onclick="switchTab('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>챗봇</button><button class="bnav-btn" onclick="switchTab('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>대화이력</button><button class="bnav-btn" onclick="switchTab('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지</button><button class="bnav-btn" onclick="switchTab('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>자료실</button><button class="bnav-btn" onclick="switchTab('course')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>강의실</button><button class="bnav-btn" onclick="switchTab('mypage')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>마이페이지</button></div>
 </div>
 
 <!-- HISTORY -->
 <div id="screen-history" class="screen">
   <div class="topnav"><div class="nav-logo"><div class="nav-logo-icon"><svg viewBox="0 0 64 64" width="80%" height="80%" aria-hidden="true"><path d="M29 12C31 27 37 32 52 35C37 38 31 43 29 57C27 43 21 38 8 35C21 32 27 27 29 12z" fill="#fff"/><path d="M50 8C51 14 53 16 58 17C53 18 51 20 50 26C49 20 47 18 42 17C47 16 49 14 50 8z" fill="#ffd54a"/></svg></div><b class="wm5" aria-label="CUCKOO ProGuide">cuckoo <em>progu<i class="wm5-dot">ı</i>de</em></b></div><div class="nav-right"><button class="nav-btn" onclick="doLogout()">로그아웃</button></div></div>
   <div class="hist-list" id="hist-list"></div>
-  <div class="bnav"><button class="bnav-btn" onclick="switchTab('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>챗봇</button><button class="bnav-btn active" onclick="switchTab('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>대화이력</button><button class="bnav-btn" onclick="switchTab('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지</button><button class="bnav-btn" onclick="switchTab('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>자료실</button><button class="bnav-btn" onclick="switchTab('mypage')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>마이페이지</button></div>
+  <div class="bnav"><button class="bnav-btn" onclick="switchTab('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>챗봇</button><button class="bnav-btn active" onclick="switchTab('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>대화이력</button><button class="bnav-btn" onclick="switchTab('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지</button><button class="bnav-btn" onclick="switchTab('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>자료실</button><button class="bnav-btn" onclick="switchTab('course')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>강의실</button><button class="bnav-btn" onclick="switchTab('mypage')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>마이페이지</button></div>
 </div>
 
 <!-- NOTICE -->
@@ -763,7 +787,7 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
     <div style="font-size:16px;font-weight:700;margin-bottom:14px;">📢 공지사항</div>
     <div id="notice-list-user"></div>
   </div>
-  <div class="bnav"><button class="bnav-btn" onclick="switchTab('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>챗봇</button><button class="bnav-btn" onclick="switchTab('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>대화이력</button><button class="bnav-btn active" onclick="switchTab('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지</button><button class="bnav-btn" onclick="switchTab('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>자료실</button><button class="bnav-btn" onclick="switchTab('mypage')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>마이페이지</button></div>
+  <div class="bnav"><button class="bnav-btn" onclick="switchTab('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>챗봇</button><button class="bnav-btn" onclick="switchTab('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>대화이력</button><button class="bnav-btn active" onclick="switchTab('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지</button><button class="bnav-btn" onclick="switchTab('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>자료실</button><button class="bnav-btn" onclick="switchTab('course')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>강의실</button><button class="bnav-btn" onclick="switchTab('mypage')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>마이페이지</button></div>
 </div>
 <!-- MYPAGE -->
 <div id="screen-mypage" class="screen">
@@ -811,7 +835,7 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
     </div>
 
   </div>
-  <div class="bnav"><button class="bnav-btn" onclick="switchTab('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>챗봇</button><button class="bnav-btn" onclick="switchTab('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>대화이력</button><button class="bnav-btn" onclick="switchTab('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지</button><button class="bnav-btn" onclick="switchTab('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>자료실</button><button class="bnav-btn active" onclick="switchTab('mypage')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>마이페이지</button></div>
+  <div class="bnav"><button class="bnav-btn" onclick="switchTab('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>챗봇</button><button class="bnav-btn" onclick="switchTab('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>대화이력</button><button class="bnav-btn" onclick="switchTab('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지</button><button class="bnav-btn" onclick="switchTab('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>자료실</button><button class="bnav-btn" onclick="switchTab('course')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>강의실</button><button class="bnav-btn active" onclick="switchTab('mypage')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>마이페이지</button></div>
 </div>
 
 <!-- ADMIN -->
@@ -823,7 +847,15 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
     <div id="lib-crumb" class="lib-crumb"></div>
     <div id="lib-body"></div>
   </div>
-  <div class="bnav"><button class="bnav-btn" onclick="switchTab('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>챗봇</button><button class="bnav-btn" onclick="switchTab('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>대화이력</button><button class="bnav-btn" onclick="switchTab('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지</button><button class="bnav-btn active" onclick="switchTab('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>자료실</button><button class="bnav-btn" onclick="switchTab('mypage')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>마이페이지</button></div>
+  <div class="bnav"><button class="bnav-btn" onclick="switchTab('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>챗봇</button><button class="bnav-btn" onclick="switchTab('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>대화이력</button><button class="bnav-btn" onclick="switchTab('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지</button><button class="bnav-btn active" onclick="switchTab('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>자료실</button><button class="bnav-btn" onclick="switchTab('course')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>강의실</button><button class="bnav-btn" onclick="switchTab('mypage')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>마이페이지</button></div>
+</div>
+<div id="screen-course" class="screen">
+  <div class="topnav"><div class="nav-logo"><div class="nav-logo-icon"><svg viewBox="0 0 64 64" width="80%" height="80%" aria-hidden="true"><path d="M29 12C31 27 37 32 52 35C37 38 31 43 29 57C27 43 21 38 8 35C21 32 27 27 29 12z" fill="#fff"/><path d="M50 8C51 14 53 16 58 17C53 18 51 20 50 26C49 20 47 18 42 17C47 16 49 14 50 8z" fill="#ffd54a"/></svg></div><b class="wm5" aria-label="CUCKOO ProGuide">cuckoo <em>progu<i class="wm5-dot">ı</i>de</em></b></div><div class="nav-right"><button class="nav-btn" onclick="doLogout()">로그아웃</button></div></div>
+  <div class="lib-main">
+    <div class="lib-sec" id="crs-title" style="margin-top:4px;">나의 강의실</div>
+    <div id="crs-body"></div>
+  </div>
+  <div class="bnav"><button class="bnav-btn" onclick="switchTab('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>챗봇</button><button class="bnav-btn" onclick="switchTab('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>대화이력</button><button class="bnav-btn" onclick="switchTab('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지</button><button class="bnav-btn" onclick="switchTab('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>자료실</button><button class="bnav-btn active" onclick="switchTab('course')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>강의실</button><button class="bnav-btn" onclick="switchTab('mypage')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>마이페이지</button></div>
 </div>
 <!-- 자료실 뷰어 (파일 주소를 화면에 노출하지 않고 메모리에서 렌더링) -->
 <div id="lib-viewer" class="lib-viewer" hidden role="dialog" aria-modal="true" aria-label="자료 보기">
@@ -858,6 +890,7 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
       <div class="sb-sec">콘텐츠</div>
       <button class="sb-btn" id="sb-docs" onclick="showPanel('docs')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>문서 관리</button>
       <button class="sb-btn" id="sb-library" onclick="showPanel('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>원본 자료실</button>
+      <button class="sb-btn" id="sb-course" onclick="showPanel('course')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>교육과정 관리</button>
       <button class="sb-btn" id="sb-notice" onclick="showPanel('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지사항</button>
       <div class="sb-sec">문의</div>
       <button class="sb-btn" id="sb-inquiries" onclick="showPanel('inquiries')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/><line x1="9" y1="10" x2="15" y2="10"/><line x1="9" y1="14" x2="13" y2="14"/></svg>문의 관리 <span id="inq-admin-badge" style="display:none;background:var(--danger);color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:20px;margin-left:auto;"></span></button>
@@ -902,6 +935,11 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
           <button type="button" data-t="logs" onclick="laTab('logs')">열람 기록</button>
         </div>
         <div id="la-body"></div>
+      </div>
+
+      <div class="a-panel" id="panel-course">
+        <div class="panel-title"><div class="p-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg></div>교육과정 관리</div>
+        <div id="ca-body"></div>
       </div>
 
       <!-- API 키 설정 -->
@@ -1336,6 +1374,16 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
   <div class="form-group"><label class="form-label">모델</label><select class="form-input" id="mv-model" onchange="mvRender()"></select></div>
   <div class="la-movebox" id="mv-pre"></div>
   <div class="modal-actions"><button type="button" class="btn btn-ghost" onclick="mvDone(false)">취소</button><button type="button" class="btn btn-primary" id="mv-ok" onclick="mvDone(true)">이동</button></div>
+</div></div>
+<div class="modal-overlay" id="modal-ca-course"><div class="modal" style="max-width:480px;">
+  <div class="modal-title" id="cae-title">새 교육과정</div>
+  <input type="hidden" id="cae-id">
+  <div class="form-group"><label class="form-label">과정 이름</label><input class="form-input" id="cae-name" maxlength="200" autocomplete="off" placeholder="예: 2026 개인정보보호 교육"></div>
+  <div class="form-group"><label class="form-label">설명 (선택)</label><textarea class="form-input" id="cae-desc" rows="3" maxlength="2000"></textarea></div>
+  <div class="form-group"><label class="form-label">구분</label><select class="form-input" id="cae-kind"><option value="law">법정교육</option><option value="intro">입문교육</option><option value="etc">일반교육</option></select></div>
+  <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label class="form-label">수료 기한(배정 후 일수, 선택)</label><input class="form-input" id="cae-days" type="number" min="1" max="3650" placeholder="비우면 기한 없음"></div>
+  <div class="form-group" style="flex:1;"><label class="form-label">수료증 교육시간</label><input class="form-input" id="cae-hours" type="number" min="0" step="0.5" value="1"></div></div>
+  <div class="modal-actions"><button type="button" class="btn btn-ghost" onclick="closeModal('modal-ca-course')">취소</button><button type="button" class="btn btn-primary" onclick="caEditSave()">저장</button></div>
 </div></div>
 <div class="modal-overlay" id="modal-la-text"><div class="modal" style="max-width:420px;">
   <div class="modal-title" id="lat-title"></div>
@@ -2640,6 +2688,7 @@ function switchTab(t){
   else if(t==='notice'){ renderNoticesUser(); showScreen('notice'); }
   else if(t==='mypage'){ renderMypage(); showScreen('mypage'); }
   else if(t==='library'){ renderLibrary(); showScreen('library'); }
+  else if(t==='course'){ CRS.enroll=null; CRS.detail=null; renderCourse(); showScreen('course'); }
 }
 function goUserPreview(){
   // 관리자 → 사용자 화면으로 전환 (관리자 권한 유지, 돌아오기 버튼 포함)
@@ -2676,6 +2725,7 @@ async function showPanel(n){
   if(n==='apikey' && !isSuperAdmin()){ showToast('API 설정은 최고 관리자(admin)만 사용할 수 있습니다.','error'); return; }
   if(n==='dashboard'){ renderTodayCard(); renderUsage(); }
   if(n==='library'){ renderLibAdmin(true); }
+  if(n==='course'){ renderCrsAdmin(true); }
   // 로그 패널 열 때 DB에서 최신 데이터 재로드
   if(n==='logs'){
     try {
@@ -6209,6 +6259,7 @@ async function libApi(name,body){
   return j;
 }
 function libReset(){
+  CRS.list=null;CRS.detail=null;CRS.enroll=null;CA.data=null;CA.sel=null;CA.report=null;   // 교육과정 화면 상태도 비움
   libToken=null;libLoginP=null;libLoginMsg='';libData=null;libLoadedAt=0;libPath=[];libQuery='';
   docImgCache.clear();   // 로그아웃하면 문서 사진 임시 주소도 버림
   if(typeof libCloseViewer==='function')libCloseViewer();
@@ -6275,7 +6326,7 @@ function libGo(i){libPath=i<0?[]:libPath.slice(0,i+1);libDraw();document.querySe
 function libOpenById(id){const d=libData&&libData.docs.find(x=>x.id===id);if(d)libOpenDoc(d.id,d.title,d.fileType);}
 
 /* ── 뷰어 ── */
-const LIBV={open:false,run:0,kind:null,pdf:null,bitmap:null,page:1,pages:1,zoom:1,live:null,items:[],io:null,pumping:false,video:null,wmTimer:null};
+const LIBV={ctx:null,open:false,run:0,kind:null,pdf:null,bitmap:null,page:1,pages:1,zoom:1,live:null,items:[],io:null,pumping:false,video:null,wmTimer:null};
 const LIB_PDFJS='3.11.174';
 const LIB_MAX_PIXELS=16000000; // 아이폰 캔버스 메모리 한도를 넘지 않도록 상한
 
@@ -6291,14 +6342,14 @@ async function libLoadPdfJs(){
 const libV=id=>document.getElementById(id);
 function libViewerMsg(t){const m=libV('lv-msg');m.textContent=t||'';m.style.display=t?'block':'none';}
 
-async function libOpenDoc(id,title,fileType){
+async function libOpenDoc(id,title,fileType,ctx){
   libCloseViewer();
-  const run=++LIBV.run;LIBV.open=true;LIBV.zoom=1;LIBV.page=1;LIBV.pages=1;LIBV.kind=fileType;LIBV.items=[];
+  const run=++LIBV.run;LIBV.ctx=ctx||null;LIBV.open=true;LIBV.zoom=1;LIBV.page=1;LIBV.pages=1;LIBV.kind=fileType;LIBV.items=[];
   libV('lib-viewer').hidden=false;document.documentElement.classList.add('lib-open');document.body.style.overflow='hidden';
   libV('lv-title').textContent=title||'';libV('lv-pagebox').style.display='none';libViewerMsg('불러오는 중...');
   libV('lv-pager').style.display=fileType==='pdf'?'':'none';libV('lv-zoomgrp').style.display=fileType==='video'?'none':'';libUpdateBar();
   try{
-    const r=await libApi('library-url',{docId:id});
+    const r=ctx?await crsFetchOpen(ctx):await libApi('library-url',{docId:id});      // 교육과정 항목은 배정 여부를 서버가 확인한 뒤 주소를 준다
     if(r.fileType==='video'){libPlayVideo(r,run,id);return;}   // 영상은 메모리로 받지 않고 재생기가 조금씩 받는다
     let res;
     try{res=await fetch(r.url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});}
@@ -6327,6 +6378,7 @@ async function libOpenDoc(id,title,fileType){
     libViewerMsg('');libV('lv-pagebox').style.display='';
     libLayout();libV('lv-stage').scrollTop=0;
     try{libV('lv-stage').focus({preventScroll:true});}catch(e){}
+    if(LIBV.ctx)crsStartTracking(r,run);
   }catch(e){
     if(run!==LIBV.run)return;
     libViewerMsg(e.status===401?'인증이 만료되었습니다. 다시 로그인해 주세요.':(e.message||'자료를 열 수 없습니다.'));
@@ -6341,18 +6393,24 @@ function libPlayVideo(r,run,id){
   box.querySelectorAll('span').forEach(x=>{x.textContent=me;});
   libMoveWm();clearInterval(LIBV.wmTimer);LIBV.wmTimer=setInterval(libMoveWm,12000);
   v.onloadedmetadata=()=>{st.loaded=true;libViewerMsg('');};
-  v.ontimeupdate=()=>{if(v.currentTime>0)st.t=v.currentTime;};     // 주소가 바뀌면 브라우저가 위치를 0으로 되돌리므로 마지막 위치를 따로 기억
+  v.setAttribute('controlsList','nodownload nofullscreen noremoteplayback'+(LIBV.ctx?' noplaybackrate':''));      // 교육과정 영상은 배속 메뉴도 없앤다
+  v.ontimeupdate=()=>{if(v.currentTime>0)st.t=v.currentTime;const T=LIBV.ctx&&LIBV.ctx.track;if(T&&!v.seeking&&v.currentTime>T.local&&v.currentTime-T.local<3)T.local=v.currentTime;};     // 주소가 바뀌면 브라우저가 위치를 0으로 되돌리므로 마지막 위치를 따로 기억
   v.onerror=async()=>{
     if(!LIBV.open||LIBV.run!==run)return;
     if(!st.loaded||st.retries>=3){libViewerMsg('영상을 재생할 수 없습니다. 이 기기에서 지원하지 않는 형식이거나 네트워크 문제일 수 있습니다.');return;}
     st.retries++;const t=Math.max(v.currentTime,st.t),was=!v.paused;      // 임시 주소가 만료됐을 수 있으니 새로 받아 보던 자리부터 이어서
     try{
-      const n=await libApi('library-url',{docId:id});
+      const n=LIBV.ctx?await crsFetchOpen(LIBV.ctx):await libApi('library-url',{docId:id});
       if(!LIBV.open||LIBV.run!==run)return;
       v.src=n.url;v.addEventListener('loadedmetadata',()=>{try{v.currentTime=t;}catch(e){}if(was)v.play().catch(()=>{});},{once:true});
     }catch(e){libViewerMsg(e.status===401?'인증이 만료되었습니다. 다시 로그인해 주세요.':'영상을 다시 불러오지 못했습니다.');}
   };
   v.src=r.url;wrap.style.display='flex';libViewerMsg('');
+  if(LIBV.ctx){
+    const pr=r.progress||{},resume=Math.min(pr.lastPos||0,pr.maxPos||0);
+    v.addEventListener('loadedmetadata',()=>{if(resume>1&&resume<(v.duration||0)-2){try{v.currentTime=resume;}catch(e){}}},{once:true});   // 이어보기
+    crsStartTracking(r,run);
+  }
 }
 function libMoveWm(){document.querySelectorAll('#lv-wmbox span').forEach((x,i)=>{x.style.left=(4+Math.random()*52)+'%';x.style.top=(6+i*22+Math.random()*14)+'%';});}
 async function libImageBitmap(buf){
@@ -6464,12 +6522,13 @@ function libLiveZoom(z,ax,ay){                       // 손가락·휠 도중에
 }
 function libCloseViewer(){
   if(!LIBV.open&&!LIBV.pdf&&!LIBV.bitmap)return;
+  crsStopTracking();     // 교육과정 학습 중이면 마지막 신호를 보낸다 (영상 정리보다 먼저)
   LIBV.run++;LIBV.open=false;
   if(LIBV.io){LIBV.io.disconnect();LIBV.io=null;}
   for(const it of LIBV.items)libRelease(it);
   LIBV.items=[];
   clearInterval(LIBV.wmTimer);LIBV.video=null;
-  const vp=libV('lv-vplayer');if(vp){try{vp.pause();}catch(e){}vp.onerror=null;vp.onloadedmetadata=null;vp.ontimeupdate=null;vp.removeAttribute('src');try{vp.load();}catch(e){}}   // 받는 중이던 영상도 중단
+  const vp=libV('lv-vplayer');if(vp){try{vp.pause();}catch(e){}vp.onerror=null;vp.onloadedmetadata=null;vp.ontimeupdate=null;vp.onplaying=null;vp.onpause=null;vp.onended=null;vp.onratechange=null;vp.onseeking=null;vp.removeAttribute('src');try{vp.load();}catch(e){}}   // 받는 중이던 영상도 중단
   const vw=libV('lv-video');if(vw)vw.style.display='none';
   const wb=libV('lv-wmbox');if(wb)wb.innerHTML='';
   const box=libV('lv-pagebox');if(box){box.textContent='';box.style.transform='';}
@@ -6528,6 +6587,367 @@ function libCloseViewer(){
   st.addEventListener('touchend',endPinch);st.addEventListener('touchcancel',endPinch);
   document.addEventListener('gesturestart',e=>{if(LIBV.open)e.preventDefault();});
 })();
+
+/* ════════ 교육과정: 나의 강의실 (수강자) — 설계: docs/교육과정_설계서.md ════════
+ * 배정받은 과정만 보인다. 영상은 서버가 "실제 재생한 시간"을 세어 인정한다(앞으로 건너뛰기·배속 불가). 모든 판정은 서버(/api/course)가 한다. */
+const CRS={list:null,detail:null,enroll:null};
+const CRS_KIND={law:'법정교육',intro:'입문교육',etc:'일반교육'};
+const CRS_ST={assigned:'수강 전',in_progress:'학습 중',completed:'수료'};
+const crsApi=(action,body)=>libApi('course',Object.assign({action:action},body||{}));
+function crsDur(sec){sec=Math.max(0,Math.round(Number(sec)||0));const m=Math.floor(sec/60),s=sec%60;if(m>=60)return Math.floor(m/60)+'시간 '+(m%60)+'분';return m?m+'분'+(s?' '+s+'초':''):s+'초';}
+function crsDue(c){
+  if(!c.dueAt||c.status==='completed')return '';
+  const late=new Date(c.dueAt).getTime()<Date.now();
+  return '<span class="crs-due'+(late?' late':'')+'">'+(late?'기한 지남 ':'기한 ')+libDate(c.dueAt)+'</span>';
+}
+async function renderCourse(){
+  const body=document.getElementById('crs-body');if(!body)return;
+  if(libLoginP)await libLoginP;
+  if(!libToken){body.innerHTML='<div class="lib-msg">'+libEsc(libLoginMsg||'인증이 만료되었습니다.')+'<br>다시 로그인해 주세요.<br><button class="btn btn-primary" onclick="doLogout()">로그아웃</button></div>';return;}
+  if(CRS.enroll){crsOpenCourse(CRS.enroll);return;}
+  body.innerHTML='<div class="lib-msg">불러오는 중...</div>';
+  try{CRS.list=(await crsApi('course.my')).courses;}
+  catch(e){body.innerHTML='<div class="lib-msg">'+libEsc(e.message)+'<br><button class="btn btn-ghost" onclick="renderCourse()">다시 시도</button></div>';return;}
+  crsDrawList();
+}
+function crsDrawList(){
+  const body=document.getElementById('crs-body'),L=CRS.list||[];
+  document.getElementById('crs-title').textContent='나의 강의실';
+  if(!L.length){body.innerHTML='<div class="lib-empty">배정된 교육과정이 없습니다.<br>교육이 배정되면 여기에 나타납니다.</div>';return;}
+  body.innerHTML=L.map(c=>'<button type="button" class="crs-card'+(c.status==='completed'?' crs-done':'')+'" onclick="crsOpenCourse(\''+libEsc(c.enrollmentId)+'\')">'
+    +'<div class="top"><span class="badge badge-blue">'+libEsc(CRS_KIND[c.kind]||'교육')+'</span><span class="st st-'+libEsc(c.status)+'">'+libEsc(CRS_ST[c.status]||'')+'</span></div>'
+    +'<div class="tt">'+libEsc(c.title)+'</div>'
+    +(c.description?'<div class="ds">'+libEsc(c.description)+'</div>':'')
+    +'<div class="crs-bar"><i style="width:'+c.pct+'%"></i></div>'
+    +'<div class="mt"><span>진도 '+c.pct+'% · 항목 '+c.doneCount+'/'+c.total+'</span>'+crsDue(c)+'</div></button>').join('');
+}
+async function crsOpenCourse(eid){
+  CRS.enroll=eid;
+  const body=document.getElementById('crs-body');
+  if(!CRS.detail||CRS.detail.enrollment.id!==eid)body.innerHTML='<div class="lib-msg">불러오는 중...</div>';
+  try{CRS.detail=await crsApi('course.detail',{enrollmentId:eid});}
+  catch(e){CRS.enroll=null;CRS.detail=null;showToast(e.message,'error');renderCourse();return;}
+  crsDrawDetail();
+}
+function crsBack(){CRS.enroll=null;CRS.detail=null;renderCourse();}
+function crsDrawDetail(){
+  const d=CRS.detail,body=document.getElementById('crs-body');if(!d)return;
+  document.getElementById('crs-title').textContent='나의 강의실';
+  const done=d.enrollment.status==='completed';
+  const ic={video:'🎬',pdf:'📄',image:'🖼️'};
+  body.innerHTML='<button type="button" class="lib-up" onclick="crsBack()">‹ 내 강의실</button>'
+    +'<div class="crs-head"><span class="badge badge-blue">'+libEsc(CRS_KIND[d.course.kind]||'교육')+'</span>'
+    +'<div class="tt">'+libEsc(d.course.title)+'</div>'
+    +(d.course.description?'<div class="ds">'+libEsc(d.course.description)+'</div>':'')
+    +'<div class="crs-bar"><i style="width:'+d.enrollment.pct+'%"></i></div>'
+    +'<div class="mt"><span>진도 '+d.enrollment.pct+'%</span>'+crsDue({dueAt:d.enrollment.dueAt,status:d.enrollment.status})+'</div></div>'
+    +(done?'<div class="crs-ok">🎉 수료했습니다 ('+libDate(d.enrollment.completedAt)+')</div>'
+        :'<div class="la-note" style="margin:10px 2px;">필수 항목을 모두 끝까지 학습하면 수료됩니다. 영상은 <b>실제로 재생한 시간</b>만큼 인정되고 앞으로 건너뛸 수 없습니다(되감기는 가능). 일시정지하거나 화면을 벗어나면 시간은 쌓이지 않습니다.</div>')
+    +'<div class="lib-sec">학습 항목</div><div class="lib-list">'
+    +d.items.map((it,i)=>{
+      const meta=it.fileType==='video'?('영상 '+crsDur(it.durationSec)+(it.done?'':(it.maxPos>1?' · '+Math.min(99,Math.floor(it.maxPos/it.durationSec*100))+'% 시청':''))):(it.fileType==='pdf'?'자료(PDF)':'자료(이미지)');
+      return '<button type="button" class="lib-row crs-item'+(it.done?' done':'')+'" onclick="crsPlay('+i+')"><span class="ic">'+(it.done?'✅':ic[it.fileType]||'📄')+'</span><span class="tx"><div class="tt">'+libEsc(it.title)+(it.required?'':' <span class="lib-vbadge">선택</span>')+'</div><div class="mt">'+libEsc(meta)+(it.done?' · 완료':'')+'</div></span><span class="go">›</span></button>';
+    }).join('')+'</div>';
+}
+function crsPlay(i){
+  const d=CRS.detail,it=d&&d.items[i];if(!it)return;
+  libOpenDoc(it.id,it.title,it.fileType,{enroll:d.enrollment.id,item:it.id});
+}
+
+/* ── 뷰어 연결: 학습 신호(약 10초마다)를 서버로 보낸다 ── */
+function crsFetchOpen(ctx){return crsApi('course.open',{enrollmentId:ctx.enroll,itemId:ctx.item});}
+function crsBeat(extra){return crsBeatFor(LIBV.ctx,extra);}
+function crsBeatFor(ctx,extra){
+  if(!ctx||!ctx.track||!libToken)return Promise.resolve();
+  const T=ctx.track;
+  return fetch('/api/course',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','Authorization':'Bearer '+libToken},body:JSON.stringify(Object.assign({action:'course.beat',enrollmentId:ctx.enroll,itemId:ctx.item},extra))})
+    .then(r=>r.ok?r.json():null).then(j=>{
+      if(!j)return;
+      T.maxPos=Math.max(T.maxPos,j.maxPos||0);ctx.changed=true;
+      if(j.itemDone&&!T.itemDone){T.itemDone=true;showToast('✅ 이 항목을 완료했습니다.','success');}
+      if(j.courseDone&&!T.courseDone){T.courseDone=true;showToast('🎉 모든 학습을 마쳐 수료 처리되었습니다.','success');}
+    }).catch(()=>{});     // 네트워크가 잠깐 끊겨도 학습은 계속된다(다음 신호부터 이어서 인정)
+}
+function crsStartTracking(r,run){
+  const ctx=LIBV.ctx;if(!ctx)return;
+  const p=r.progress||{};
+  const T=ctx.track={run:run,maxPos:p.maxPos||0,local:p.maxPos||0,itemDone:!!p.done,courseDone:false,timer:null,reached:false,closing:false};
+  if(r.fileType==='video'){
+    const v=libV('lv-vplayer');
+    v.defaultPlaybackRate=1;
+    v.onplaying=()=>{crsVideoBeat('play');};
+    v.onpause=()=>{if(!v.ended)crsVideoBeat('pause');};
+    v.onended=()=>{crsVideoBeat('ended');};
+    v.onratechange=()=>{if(v.playbackRate!==1)v.playbackRate=1;};            // 배속 재생 불가
+    v.onseeking=()=>{                                                           // 아직 보지 않은 곳으로는 건너뛸 수 없다 (서버도 같은 기준으로 인정한다)
+      const lim=Math.max(T.maxPos,T.local);
+      if(v.currentTime>lim+1.5){v.currentTime=lim;showToast('앞으로 건너뛸 수 없습니다. 본 곳까지만 이동할 수 있어요.','error');}
+    };
+    T.timer=setInterval(()=>{if(!v.paused&&!v.ended)crsVideoBeat('tick');},10000);
+  }else{
+    const send=()=>{if(LIBV.page>=LIBV.pages)T.reached=true;crsBeat({pos:LIBV.page,playing:document.visibilityState==='visible',reachedEnd:T.reached});};
+    send();T.timer=setInterval(send,10000);
+  }
+}
+function crsVideoBeat(kind){
+  const v=libV('lv-vplayer');if(!v)return;
+  const visible=document.visibilityState==='visible';
+  const playing=kind==='play'||(kind==='tick'&&!v.paused&&!v.ended&&visible);
+  crsBeat({pos:v.currentTime,playing:playing,ended:kind==='ended'});
+}
+function crsStopTracking(){          // 뷰어를 닫을 때: 마지막 신호를 보내고 화면을 새로 고친다
+  const ctx=LIBV.ctx;if(!ctx)return;
+  LIBV.ctx=null;
+  const T=ctx.track;if(!T)return;
+  clearInterval(T.timer);
+  const v=libV('lv-vplayer');
+  crsBeatFor(ctx,{pos:LIBV.video?(v?v.currentTime:0):LIBV.page,playing:false,reachedEnd:T.reached}).finally(()=>crsAfterClose(ctx));
+}
+function crsAfterClose(ctx){
+  if(!ctx.changed||LIBV.open)return;
+  if(CRS.enroll===ctx.enroll&&document.getElementById('screen-course').classList.contains('active'))crsOpenCourse(ctx.enroll);
+}
+document.addEventListener('visibilitychange',()=>{               // 화면을 벗어나면 영상을 멈춘다(보지 않는 동안은 인정되지 않는다)
+  if(document.visibilityState==='hidden'&&LIBV.ctx&&LIBV.video){const v=libV('lv-vplayer');if(v&&!v.paused)v.pause();}
+});
+
+/* ════════ 교육과정 관리 (관리자) — 설계: docs/교육과정_설계서.md ════════
+ * 과정 만들기 → 영상·자료 올리기 → 공개 → 그룹/개인 배정 → 이수 현황. 모든 동작은 서버 함수(/api/library-admin 의 course.* 동작)를 거친다. */
+const CA={data:null,sel:null,tab:'items',report:null,gPick:new Set(),uPick:new Set(),uq:'',repQ:'',repOnly:'all',busy:false};
+const CA_ST={draft:['준비 중','badge-gray'],published:['공개(수강 가능)','badge-green'],stopped:['중지','badge-red']};
+const caApi=(action,body)=>libApi('library-admin',Object.assign({action:action},body||{}));
+const caBody=()=>document.getElementById('ca-body');
+const caCourse=id=>CA.data.courses.find(c=>c.id===id);
+const caItems=id=>CA.data.items.filter(i=>i.course_id===id).sort((a,b)=>a.sort_order-b.sort_order);
+
+async function renderCrsAdmin(force){
+  const body=caBody();if(!body)return;
+  if(libLoginP)await libLoginP;
+  if(!libToken){body.innerHTML='<div class="lib-msg">'+libEsc(libLoginMsg||'인증이 만료되었습니다.')+'<br>다시 로그인해 주세요.</div>';return;}
+  if(force||!CA.data){
+    body.innerHTML='<div class="lib-msg">불러오는 중...</div>';
+    try{CA.data=await caApi('course.overview');}
+    catch(e){body.innerHTML='<div class="lib-msg">'+libEsc(e.message)+'<br><button class="btn btn-ghost" onclick="renderCrsAdmin(true)">다시 시도</button></div>';return;}
+  }
+  caDraw();
+}
+async function caReload(){CA.data=await caApi('course.overview');caDraw();}
+async function caAct(action,payload,okMsg){
+  try{const r=await caApi(action,payload);if(okMsg)showToast(okMsg,'success');await caReload();return r;}
+  catch(e){showToast(e.message,'error');return null;}
+}
+function caDraw(){
+  if(!CA.data)return;
+  if(CA.sel&&!caCourse(CA.sel))CA.sel=null;
+  if(CA.sel)caDrawDetail();else caDrawList();
+}
+function caStBadge(s){const x=CA_ST[s]||CA_ST.draft;return '<span class="badge '+x[1]+'">'+x[0]+'</span>';}
+
+/* ── 과정 목록 ── */
+function caDrawList(){
+  const C=CA.data.courses;
+  caBody().innerHTML='<div class="la-bar"><button class="btn btn-primary" onclick="caEdit(null)">＋ 새 교육과정</button><span class="sp"></span></div>'
+    +'<div class="la-note">과정에 영상·자료를 넣고 <b>공개</b>한 뒤 그룹이나 사람에게 <b>배정</b>하면, 그 사람의 "강의실" 탭에 나타납니다. 원본 자료실과는 별개입니다.</div>'
+    +(C.length?C.map(c=>{
+      const n=caItems(c.id).length;
+      return '<div class="la-cat" style="cursor:pointer" onclick="caOpen(\''+c.id+'\')"><div class="la-head"><span class="nm">'+libEsc(c.title)+'</span>'+caStBadge(c.status)
+        +'<span class="lv">'+libEsc(CRS_KIND[c.kind]||'교육')+'</span></div>'
+        +'<div class="la-doc" style="border-top:0"><div class="tx"><div class="mt">항목 '+n+'개 · 수강 '+c.enrollTotal+'명 · 수료 '+c.enrollCompleted+'명'+(c.due_days?' · 기한 '+c.due_days+'일':'')+'</div></div></div></div>';
+    }).join(''):'<div class="la-empty">아직 만든 교육과정이 없습니다. "새 교육과정"으로 시작하세요.</div>');
+}
+function caOpen(id){CA.sel=id;CA.tab='items';CA.report=null;CA.gPick=new Set();CA.uPick=new Set();CA.uq='';caDraw();}
+function caBack(){CA.sel=null;caDraw();}
+
+/* ── 과정 만들기·수정 ── */
+function caEdit(id){
+  const c=id?caCourse(id):null;
+  document.getElementById('cae-title').textContent=c?'교육과정 수정':'새 교육과정';
+  document.getElementById('cae-id').value=c?c.id:'';
+  document.getElementById('cae-name').value=c?c.title:'';
+  document.getElementById('cae-desc').value=c?(c.description||''):'';
+  document.getElementById('cae-kind').value=c?c.kind:'law';
+  document.getElementById('cae-days').value=c&&c.due_days?c.due_days:'';
+  document.getElementById('cae-hours').value=c?Number(c.cert_hours):1;
+  document.getElementById('modal-ca-course').classList.add('open');
+}
+async function caEditSave(){
+  const id=document.getElementById('cae-id').value;
+  const payload={id:id||undefined,title:document.getElementById('cae-name').value,description:document.getElementById('cae-desc').value,kind:document.getElementById('cae-kind').value,
+    dueDays:document.getElementById('cae-days').value||null,certHours:document.getElementById('cae-hours').value};
+  const r=await caAct('course.save',payload,id?'저장했습니다.':'과정을 만들었습니다.');
+  if(!r)return;
+  closeModal('modal-ca-course');
+  if(!id){CA.sel=r.course.id;CA.tab='items';caDraw();}
+}
+async function caSetStatus(st){
+  const c=caCourse(CA.sel);if(!c)return;
+  const msg={published:'공개하면 배정된 사람이 바로 수강할 수 있습니다. 공개할까요?',stopped:'중지하면 수강자가 이 과정을 열 수 없게 됩니다(수료한 기록은 남습니다). 중지할까요?',draft:'준비 중으로 바꾸면 수강자에게 보이지 않습니다. 바꿀까요?'}[st];
+  if(!confirm(msg))return;
+  await caAct('course.status',{id:c.id,status:st},st==='published'?'공개했습니다.':st==='stopped'?'중지했습니다.':'준비 중으로 바꿨습니다.');
+}
+async function caDelete(){
+  const c=caCourse(CA.sel);if(!c)return;
+  if(!confirm('"'+c.title+'" 과정을 삭제할까요?\n올린 영상·자료 파일도 함께 삭제되며 되돌릴 수 없습니다.'))return;
+  const r=await caAct('course.delete',{id:c.id},'삭제했습니다.');if(r)CA.sel=null;caDraw();
+}
+
+/* ── 과정 상세 ── */
+function caDrawDetail(){
+  const c=caCourse(CA.sel);
+  const acts=[];
+  if(c.status!=='published')acts.push('<button class="btn btn-primary btn-sm" onclick="caSetStatus(\'published\')">공개하기</button>');
+  if(c.status==='published')acts.push('<button class="btn btn-ghost btn-sm" onclick="caSetStatus(\'stopped\')">중지</button>');
+  if(c.status==='stopped')acts.push('<button class="btn btn-ghost btn-sm" onclick="caSetStatus(\'draft\')">준비 중으로</button>');
+  acts.push('<button class="btn btn-ghost btn-sm" onclick="caEdit(\''+c.id+'\')">정보 수정</button>');
+  acts.push('<button class="btn btn-danger btn-sm" onclick="caDelete()">삭제</button>');
+  caBody().innerHTML='<button type="button" class="lib-up" onclick="caBack()">‹ 과정 목록</button>'
+    +'<div class="la-cat"><div class="la-head"><span class="nm" style="cursor:default">'+libEsc(c.title)+'</span>'+caStBadge(c.status)+'<span class="lv">'+libEsc(CRS_KIND[c.kind]||'교육')+'</span></div>'
+    +'<div class="la-doc" style="border-top:0"><div class="tx"><div class="mt">'+(c.description?libEsc(c.description)+' · ':'')+'수료증 교육시간 '+Number(c.cert_hours)+'시간'+(c.due_days?' · 배정 후 '+c.due_days+'일 이내 수료':'')+'</div></div><div class="la-acts">'+acts.join('')+'</div></div></div>'
+    +'<div class="la-tabs" id="ca-tabs">'
+    +['items:구성(영상·자료)','assign:배정','report:이수 현황'].map(t=>{const [k,n]=t.split(':');return '<button type="button" class="'+(CA.tab===k?'active':'')+'" onclick="caTab(\''+k+'\')">'+n+'</button>';}).join('')+'</div>'
+    +'<div id="ca-tabbody"></div>';
+  if(CA.tab==='assign')caDrawAssign();else if(CA.tab==='report')caLoadReport();else caDrawItems();
+}
+function caTab(t){CA.tab=t;caDraw();}
+function caTabBody(){return document.getElementById('ca-tabbody');}
+
+/* ── 구성 ── */
+function caFmtItem(i){return i.file_type==='video'?('영상 '+crsDur(i.duration_sec)):(i.file_type==='pdf'?'PDF · 최소 '+i.min_sec+'초 열람':'이미지 · 최소 '+i.min_sec+'초 열람');}
+function caDrawItems(){
+  const c=caCourse(CA.sel),L=caItems(c.id);
+  caTabBody().innerHTML='<div class="la-note">영상은 올릴 때 길이를 자동으로 읽습니다. 영상은 끝까지 실제로 재생해야 완료되고, PDF·이미지는 끝까지 넘기고 최소 시간 이상 열어 두면 완료됩니다. ↑↓로 순서를 바꿉니다.</div>'
+    +'<div class="la-cat"><div class="la-body">'
+    +(L.length?L.map((i,k)=>'<div class="la-doc"><div class="tx"><div class="tt">'+(k+1)+'. '+libEsc(i.title)+(i.required?'':' <span class="la-vis">선택</span>')+'</div><div class="mt">'+libEsc(caFmtItem(i))+' · '+libBytes(i.file_size)+'</div></div>'
+        +'<div class="la-acts"><button class="btn btn-ghost" '+(k?'':'disabled ')+'onclick="caMove(\''+i.id+'\',-1)">↑</button><button class="btn btn-ghost" '+(k<L.length-1?'':'disabled ')+'onclick="caMove(\''+i.id+'\',1)">↓</button>'
+        +'<button class="btn btn-ghost" onclick="caItemTitle(\''+i.id+'\')">제목</button>'
+        +'<button class="btn btn-ghost" onclick="caItemReq(\''+i.id+'\')">'+(i.required?'선택으로':'필수로')+'</button>'
+        +(i.file_type!=='video'?'<button class="btn btn-ghost" onclick="caItemMin(\''+i.id+'\')">최소시간</button>':'')
+        +'<button class="btn btn-danger" onclick="caItemDel(\''+i.id+'\')">삭제</button></div></div>').join(''):'<div class="la-empty">아직 영상·자료가 없습니다. 아래에서 올려 주세요.</div>')
+    +'</div></div>'
+    +'<div class="usage-card" style="margin-top:14px;"><div class="form-group"><label class="form-label">영상·자료 올리기 (여러 개 선택 가능 · PDF·이미지 100MB 이하 / 영상 MP4·WEBM·MOV 500MB 이하)</label>'
+    +'<input class="form-input" id="ca-file" type="file" multiple accept="application/pdf,image/png,image/jpeg,image/webp,image/gif,.pdf,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"></div>'
+    +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><label style="font-size:13px;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="ca-req" checked> 필수 항목으로 올리기</label>'
+    +'<button class="btn btn-primary" id="ca-upbtn" onclick="caUpload()">올리기</button><span id="ca-upmsg" class="la-note" style="margin:0;"></span></div></div>';
+}
+function caVideoDuration(f){
+  return new Promise((res,rej)=>{
+    const u=URL.createObjectURL(f),v=document.createElement('video');v.preload='metadata';
+    const done=fn=>{URL.revokeObjectURL(u);fn();};
+    v.onloadedmetadata=()=>{
+      const d=v.duration;
+      if(isFinite(d)&&d>0){done(()=>res(Math.round(d)));return;}
+      if(d===Infinity){            // 길이 정보가 없는 영상(화면 녹화 webm 등): 끝으로 보내 길이를 알아낸다
+        v.ontimeupdate=()=>{if(isFinite(v.duration)&&v.duration>0){const x=v.duration;v.ontimeupdate=null;done(()=>res(Math.round(x)));}};
+        try{v.currentTime=1e101;}catch(e){}
+        setTimeout(()=>done(()=>rej(new Error('영상 길이를 읽을 수 없습니다. MP4(H.264) 영상인지 확인해 주세요.'))),8000);
+        return;
+      }
+      done(()=>rej(new Error('영상 길이를 읽을 수 없습니다. MP4(H.264) 영상인지 확인해 주세요.')));
+    };
+    v.onerror=()=>done(()=>rej(new Error('영상 정보를 읽을 수 없습니다. MP4(H.264) 영상인지 확인해 주세요.')));
+    v.src=u;
+  });
+}
+async function caUpload(){
+  const input=document.getElementById('ca-file'),files=[...(input.files||[])],msg=document.getElementById('ca-upmsg'),btn=document.getElementById('ca-upbtn');
+  if(!files.length){showToast('파일을 선택해 주세요.','error');return;}
+  const required=document.getElementById('ca-req').checked,courseId=CA.sel;
+  btn.disabled=true;let ok=0;
+  try{
+    for(let n=0;n<files.length;n++){
+      const f=files[n],isVid=/\.(mp4|webm|mov)$/i.test(f.name),label='('+(n+1)+'/'+files.length+') '+f.name;
+      if(isVid&&f.size>500*1024*1024)throw new Error(f.name+': 영상은 500MB 이하만 올릴 수 있습니다. 720p·H.264 정도로 줄여 주세요.');
+      if(!isVid&&f.size>100*1024*1024)throw new Error(f.name+': 파일은 100MB 이하만 올릴 수 있습니다.');
+      msg.textContent=label+' 준비 중...';
+      const dur=isVid?await caVideoDuration(f):undefined;
+      const u=await libApi('library-upload-url',{fileName:f.name,size:f.size,area:'course'});
+      await laPut(u.uploadUrl,f,u.contentType,p=>{msg.textContent=label+' 올리는 중 '+Math.round(p*100)+'%';});
+      msg.textContent=label+' 등록 중...';
+      await caApi('item.add',{courseId:courseId,title:f.name.replace(/\.[^.]+$/,''),r2Key:u.r2Key,durationSec:dur,required:required});
+      ok++;
+    }
+    showToast(ok+'개를 올렸습니다.','success');
+  }catch(e){showToast(e.message,'error');}
+  await caReload();
+}
+const caMove=(id,dir)=>caAct('item.move',{id:id,dir:dir});
+async function caItemTitle(id){const i=CA.data.items.find(x=>x.id===id);const t=await laAskText('항목 제목 수정','제목',i.title);if(t)await caAct('item.update',{id:id,title:t},'저장했습니다.');}
+async function caItemReq(id){const i=CA.data.items.find(x=>x.id===id);await caAct('item.update',{id:id,required:!i.required},i.required?'선택 항목으로 바꿨습니다.':'필수 항목으로 바꿨습니다.');}
+async function caItemMin(id){const i=CA.data.items.find(x=>x.id===id);const t=await laAskText('최소 열람 시간','최소 열람 시간(초)',String(i.min_sec));if(t!==null&&t!==undefined)await caAct('item.update',{id:id,minSec:Number(t)},'저장했습니다.');}
+async function caItemDel(id){
+  const i=CA.data.items.find(x=>x.id===id);if(!i||!confirm('"'+i.title+'" 항목을 삭제할까요?\n올린 파일도 함께 삭제됩니다.'))return;
+  try{await caApi('item.delete',{id:id});}
+  catch(e){
+    if(e.status===409&&e.data&&e.data.progress&&confirm('이미 '+e.data.progress+'건의 학습 기록이 있습니다. 삭제하면 그 기록도 사라집니다.\n그래도 삭제할까요?')){try{await caApi('item.delete',{id:id,force:true});}catch(e2){showToast(e2.message,'error');return;}}
+    else{if(e.status!==409)showToast(e.message,'error');return;}
+  }
+  showToast('삭제했습니다.','success');await caReload();
+}
+
+/* ── 배정 ── */
+function caDrawAssign(){
+  const c=caCourse(CA.sel),D=CA.data;
+  const cnt=g=>D.members.filter(m=>m.group_id===g).length;
+  const q=CA.uq.trim().toLowerCase();
+  const us=D.users.filter(u=>u.role!=='admin'||true).filter(u=>!q||(u.name||'').toLowerCase().includes(q)||u.id.toLowerCase().includes(q)||(u.dept||'').toLowerCase().includes(q)).slice(0,60);
+  caTabBody().innerHTML='<div class="la-note">선택한 그룹의 <b>지금 구성원</b>과 선택한 사람에게 이 과정을 배정합니다. 이미 배정된 사람은 건너뜁니다. 나중에 그룹에 들어온 사람은 다시 배정해 주세요.'
+    +(c.status!=='published'?' <b style="color:var(--danger)">아직 공개 전이라 수강자에게는 보이지 않습니다.</b>':'')+'</div>'
+    +'<div class="lib-sec">그룹</div><div class="ca-pick">'
+    +(D.groups.length?D.groups.map(g=>'<label><input type="checkbox" '+(CA.gPick.has(g.id)?'checked ':'')+'onchange="caPick(\'g\',\''+libEsc(g.id)+'\',this.checked)"> '+libEsc(g.name)+' <span class="mt">('+cnt(g.id)+'명)</span></label>').join(''):'<div class="la-empty">그룹이 없습니다.</div>')+'</div>'
+    +'<div class="lib-sec">개인</div><input class="form-input" id="ca-uq" placeholder="이름·아이디·소속 검색" value="'+libEsc(CA.uq)+'" oninput="caUq(this.value)" style="margin-bottom:8px;">'
+    +'<div class="ca-pick" id="ca-ulist">'+caUserList(us)+'</div>'
+    +'<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:14px;"><div class="form-group" style="margin:0;"><label class="form-label">수료 기한 (비우면 '+(c.due_days?'배정일 + '+c.due_days+'일':'기한 없음')+')</label><input class="form-input" id="ca-due" type="date"></div>'
+    +'<button class="btn btn-primary" onclick="caAssign()">선택한 '+(CA.gPick.size?'그룹 '+CA.gPick.size+'개':'')+(CA.gPick.size&&CA.uPick.size?' · ':'')+(CA.uPick.size?'사람 '+CA.uPick.size+'명':'')+(!CA.gPick.size&&!CA.uPick.size?'대상'+'':'')+' 배정하기</button></div>';
+}
+function caUserList(us){return us.length?us.map(u=>'<label><input type="checkbox" '+(CA.uPick.has(u.id)?'checked ':'')+'onchange="caPick(\'u\',\''+libEsc(u.id)+'\',this.checked)"> '+libEsc(u.name||u.id)+' <span class="mt">'+libEsc(u.id)+(u.dept?' · '+libEsc(u.dept):'')+'</span></label>').join(''):'<div class="la-empty">검색 결과가 없습니다.</div>';}
+function caUq(v){CA.uq=v;const q=v.trim().toLowerCase();const us=CA.data.users.filter(u=>!q||(u.name||'').toLowerCase().includes(q)||u.id.toLowerCase().includes(q)||(u.dept||'').toLowerCase().includes(q)).slice(0,60);document.getElementById('ca-ulist').innerHTML=caUserList(us);}
+function caPick(kind,id,on){const s=kind==='g'?CA.gPick:CA.uPick;if(on)s.add(id);else s.delete(id);const keep=document.getElementById('ca-uq'),pos=keep?keep.selectionStart:0;caDrawAssign();const k2=document.getElementById('ca-uq');if(k2&&CA.uq){k2.focus();try{k2.setSelectionRange(pos,pos);}catch(e){}}}
+async function caAssign(){
+  if(!CA.gPick.size&&!CA.uPick.size){showToast('그룹이나 사람을 선택해 주세요.','error');return;}
+  const due=document.getElementById('ca-due').value;
+  const r=await caAct('course.assign',{courseId:CA.sel,groupIds:[...CA.gPick],userIds:[...CA.uPick],dueAt:due?due+'T23:59:59+09:00':undefined});
+  if(!r)return;
+  showToast('배정 '+r.added+'명'+(r.skipped?' (이미 배정 '+r.skipped+'명 건너뜀)':'')+(r.inactive?' · 비활성 '+r.inactive+'명 제외':''),'success');
+  CA.gPick=new Set();CA.uPick=new Set();CA.tab='report';CA.report=null;caDraw();
+}
+
+/* ── 이수 현황 ── */
+async function caLoadReport(){
+  const tb=caTabBody();tb.innerHTML='<div class="lib-msg">불러오는 중...</div>';
+  try{CA.report=await caApi('course.report',{courseId:CA.sel});}
+  catch(e){tb.innerHTML='<div class="lib-msg">'+libEsc(e.message)+'</div>';return;}
+  caDrawReport();
+}
+const CA_ST_TXT={assigned:'수강 전',in_progress:'학습 중',completed:'수료'};
+function caRows(){
+  const q=CA.repQ.trim().toLowerCase();
+  return CA.report.rows.filter(r=>(CA.repOnly==='all'||(CA.repOnly==='done'?r.status==='completed':r.status!=='completed'))&&(!q||(r.name||'').toLowerCase().includes(q)||r.userId.toLowerCase().includes(q)||(r.dept||'').toLowerCase().includes(q)));
+}
+function caDrawReport(){
+  const R=CA.report.rows,done=R.filter(r=>r.status==='completed').length;
+  caTabBody().innerHTML='<div class="la-bar"><b>수강 '+R.length+'명 · 수료 '+done+'명 · 미수료 '+(R.length-done)+'명</b><span class="sp"></span>'
+    +'<select class="form-input" style="width:auto;" onchange="CA.repOnly=this.value;caDrawReportRows()"><option value="all">전체</option><option value="todo">미수료만</option><option value="done">수료만</option></select>'
+    +'<input class="form-input" style="width:160px;" placeholder="이름·소속 검색" oninput="CA.repQ=this.value;caDrawReportRows()">'
+    +'<button class="btn btn-ghost" onclick="caCsv()">엑셀(CSV) 내려받기</button></div><div id="ca-rep"></div>';
+  caDrawReportRows();
+}
+function caDrawReportRows(){
+  const rows=caRows(),el=document.getElementById('ca-rep');if(!el)return;
+  el.innerHTML=rows.length?'<div style="overflow-x:auto;"><table class="ca-tbl"><thead><tr><th>이름</th><th>소속</th><th>상태</th><th>진도</th><th>시청 시간</th><th>기한</th><th>수료일</th><th></th></tr></thead><tbody>'
+    +rows.map(r=>'<tr><td>'+libEsc(r.name||r.userId)+'<div class="mt">'+libEsc(r.userId)+'</div></td><td>'+libEsc(r.dept)+'</td><td><span class="st st-'+libEsc(r.status)+'">'+libEsc(CA_ST_TXT[r.status]||'')+'</span></td>'
+      +'<td>'+r.pct+'% <span class="mt">('+r.doneCount+'/'+r.total+')</span></td><td>'+crsDur(r.watchedSec)+'</td><td>'+libEsc(libDate(r.dueAt))+'</td><td>'+libEsc(libDate(r.completedAt))+'</td>'
+      +'<td class="la-acts"><button class="btn btn-ghost" onclick="caEnrollReset(\''+r.id+'\')">기록 초기화</button><button class="btn btn-danger" onclick="caEnrollRemove(\''+r.id+'\')">배정 취소</button></td></tr>').join('')+'</tbody></table></div>'
+    :'<div class="la-empty">조건에 맞는 수강자가 없습니다.</div>';
+}
+async function caEnrollReset(id){const r=CA.report.rows.find(x=>x.id===id);if(!r||!confirm((r.name||r.userId)+'님의 학습 기록을 모두 지우고 처음부터 다시 듣게 할까요?'))return;if(await caAct('enroll.reset',{id:id},'초기화했습니다.'))caLoadReport();}
+async function caEnrollRemove(id){const r=CA.report.rows.find(x=>x.id===id);if(!r||!confirm((r.name||r.userId)+'님의 배정을 취소할까요?\n학습 기록도 함께 삭제됩니다.'))return;if(await caAct('enroll.remove',{id:id},'배정을 취소했습니다.'))caLoadReport();}
+function caCsv(){
+  const rows=caRows(),q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const head=['이름','아이디','소속','상태','진도(%)','완료 항목','전체 항목','시청 시간(분)','배정일','기한','수료일'];
+  const lines=[head.map(q).join(',')].concat(rows.map(r=>[r.name,r.userId,r.dept,CA_ST_TXT[r.status]||'',r.pct,r.doneCount,r.total,Math.round(r.watchedSec/60),libDate(r.assignedAt),libDate(r.dueAt),libDate(r.completedAt)].map(q).join(',')));
+  const blob=new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='이수현황_'+(CA.report.course.title||'과정').replace(/[\\/:*?"<>|]/g,'_')+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+}
 
 /* ════════ 원본 자료실 — 관리자 (설계서: docs/원본자료실_설계서.md) ════════
  * 자료실 테이블은 브라우저에서 직접 접근할 수 없으므로 모든 관리는 서버 함수(/api/library-admin)를 거친다. */

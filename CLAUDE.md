@@ -11,6 +11,7 @@
 - 그룹의 "바로 채팅"(제품군·모델 선택 없이 전체 문서 검색 챗봇)은 `docs/바로채팅_설계.md` 기준. 변경 후 `node tests/direct-chat/e2e.js` 실행.
 - 문서 관리의 모델 이동·복사, 문서 이동은 `docs/문서관리_이동.md` 기준. 변경 후 `node tests/doc-move/e2e.js` 와 `node tests/doc-enabled/e2e.js` 실행. ("폴더"라는 말은 원본 자료실이 아니라 문서 관리의 제품군/모델을 뜻할 수 있으니, 불분명하면 먼저 물어본다.)
 - 회원 일괄 등록(CSV/엑셀)·그룹 배정·1000건 넘는 표 읽기(`dbQAll`)는 변경 후 `node tests/user-bulk/e2e.js` 실행. (서버는 한 번에 1000줄까지만 돌려주므로, 회원·그룹 회원·대화 로그처럼 늘어나는 표는 `dbQ`가 아니라 `dbQAll`로 읽는다.)
+- 교육과정("나의 강의실", 관리자 "교육과정 관리")은 `docs/교육과정_설계서.md` 기준. 서버 함수는 12개 한도 때문에 새 파일을 만들지 않고 기존 함수에 연결한다(`api/_lib/course-*.js`). 변경 후 `node --test tests/course-core.test.js` 와 `tests/library` 의 `course-test.js`, `e2e-course.js`(`./reset-db.sh` 후 실행)를 실행한다. 새 표는 서버 전용(RLS 켜고 anon 권한 회수).
 
 ## 구조 메모
 

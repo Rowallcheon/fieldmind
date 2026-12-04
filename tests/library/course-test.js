@@ -215,6 +215,161 @@ async function beat(t, enrollId, itemId, afterSec, body) {
     assert.equal(rls.rows.every(r => r.relrowsecurity), true);
   });
 
+  console.log('\n[시험·수료증]');
+  let xc, xv, xe, q1, q2, q3;
+  await step('시험 필수 과정 만들기: 문제 없이는 공개할 수 없다', async () => {
+    xc = (await adm(A, 'course.save', { title: '직장 내 괴롭힘 예방', kind: 'law', requireExam: true, examPassScore: 60, examMaxTries: 2, certIssuer: '쿠쿠 교육팀', certHours: 2 })).json.course;
+    assert.equal(xc.require_exam, true); assert.equal(xc.exam_max_tries, 2); assert.equal(xc.cert_issuer, '쿠쿠 교육팀');
+    const k = await uploadCourseFile(A, '자료.pdf', FAKE);
+    xv = (await adm(A, 'item.add', { courseId: xc.id, title: '교재', r2Key: k, minSec: 0 })).json.item;
+    const r = await adm(A, 'course.status', { id: xc.id, status: 'published' });
+    assert.equal(r.status, 400); assert.ok(r.json.error.includes('문제'));
+  });
+  await step('문제 등록 검증(보기 2~5개, 정답 필수, 배점) · 순서 변경', async () => {
+    assert.equal((await adm(A, 'q.save', { courseId: xc.id, text: '문제', choices: ['가'], answerIdx: 0 })).status, 400);
+    assert.equal((await adm(A, 'q.save', { courseId: xc.id, text: '문제', choices: ['가', '나'], answerIdx: 2 })).status, 400, '정답 번호가 보기 밖');
+    assert.equal((await adm(A, 'q.save', { courseId: xc.id, text: '', choices: ['가', '나'], answerIdx: 0 })).status, 400);
+    q1 = (await adm(A, 'q.save', { courseId: xc.id, text: '1번 문제', choices: ['가', '나', '다', '라'], answerIdx: 1, points: 1 })).json.question;
+    q2 = (await adm(A, 'q.save', { courseId: xc.id, text: '2번 문제', choices: ['가', '나', '다'], answerIdx: 0, points: 2 })).json.question;
+    q3 = (await adm(A, 'q.save', { courseId: xc.id, text: '3번 문제', choices: ['참', '거짓'], answerIdx: 1, points: 1 })).json.question;
+    assert.deepEqual([q1.sort_order, q2.sort_order, q3.sort_order], [0, 1, 2]);
+    await adm(A, 'q.move', { id: q3.id, dir: -1 });
+    const qs = (await adm(A, 'course.overview')).json.questions.filter(q => q.course_id === xc.id);
+    assert.deepEqual(qs.map(q => q.text), ['1번 문제', '3번 문제', '2번 문제']);
+    await adm(A, 'q.move', { id: q3.id, dir: 1 });
+    const edit = await adm(A, 'q.save', { id: q1.id, courseId: xc.id, text: '1번 문제(수정)', choices: ['가', '나', '다', '라'], answerIdx: 1 });
+    assert.equal(edit.status, 200); assert.equal(edit.json.question.text, '1번 문제(수정)');
+  });
+  await step('공개·배정 후 학습 전에는 시험을 볼 수 없다(400)', async () => {
+    assert.equal((await adm(A, 'course.status', { id: xc.id, status: 'published' })).status, 200);
+    await adm(A, 'course.assign', { courseId: xc.id, userIds: ['u1'] });
+    xe = (await shim.pool.query("select id from course_enrollments where course_id=$1 and user_id='u1'", [xc.id])).rows[0].id;
+    const r = await crs(U1, 'course.exam', { enrollmentId: xe }); assert.equal(r.status, 400);
+    assert.equal((await crs(U1, 'course.submit', { enrollmentId: xe, answers: {} })).status, 400);
+  });
+  await step('학습을 마치면 "시험 대기"(수료 아님·수료증 없음)', async () => {
+    await beat(U1, xe, xv.id, 0, { pos: 0, playing: true, reachedEnd: true });
+    const r = await beat(U1, xe, xv.id, 5, { pos: 0, playing: true, reachedEnd: true });
+    assert.equal(r.json.itemDone, true); assert.equal(r.json.courseDone, false); assert.equal(r.json.examPending, true);
+    const q = (await shim.pool.query("select status, completed_at from course_enrollments where id=$1", [xe])).rows[0];
+    assert.equal(q.status, 'exam_pending'); assert.equal(q.completed_at, null);
+    assert.equal((await shim.pool.query("select count(*)::int n from course_certs where enrollment_id=$1", [xe])).rows[0].n, 0);
+    assert.equal((await crs(U1, 'course.cert', { enrollmentId: xe })).status, 400);
+    const d = (await crs(U1, 'course.detail', { enrollmentId: xe })).json;
+    assert.equal(d.exam.passScore, 60); assert.equal(d.exam.maxTries, 2); assert.equal(d.exam.used, 0); assert.equal(d.exam.questionCount, 3); assert.equal(d.cert, null);
+    assert.equal((await crs(U1, 'course.my')).json.courses.find(c => c.courseId === xc.id).status, 'exam_pending');
+  });
+  await step('시험 문제를 받을 때 정답은 포함되지 않는다', async () => {
+    const r = await crs(U1, 'course.exam', { enrollmentId: xe }); assert.equal(r.status, 200);
+    assert.equal(r.json.questions.length, 3); assert.equal(r.json.used, 0);
+    const raw = JSON.stringify(r.json);
+    assert.equal(/answer/i.test(raw), false, '응답에 정답 관련 값이 없다'); assert.equal(raw.includes('answer_idx'), false);
+    assert.deepEqual(r.json.questions[0].choices, ['가', '나', '다', '라']);
+    assert.equal((await crs(U2, 'course.exam', { enrollmentId: xe })).status, 404, '남의 시험은 열 수 없다');
+  });
+  await step('불합격: 점수·맞힌 개수만 알려 주고(정답·틀린 문항은 없음), 횟수가 줄며 수료되지 않는다', async () => {
+    const r = await crs(U1, 'course.submit', { enrollmentId: xe, answers: { [q1.id]: 0, [q2.id]: 1, [q3.id]: 1 } });   // 3번만 정답 → 1/4 = 25점
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.score, 25); assert.equal(r.json.passed, false); assert.equal(r.json.correct, 1); assert.equal(r.json.total, 3);
+    assert.equal(r.json.used, 1); assert.equal(r.json.triesLeft, 1); assert.equal(r.json.courseDone, false);
+    assert.equal(/answer|correctIdx|wrong/i.test(JSON.stringify(r.json)), false);
+    assert.equal((await shim.pool.query("select status from course_enrollments where id=$1", [xe])).rows[0].status, 'exam_pending');
+    const a = (await shim.pool.query("select score, passed from course_attempts where enrollment_id=$1", [xe])).rows;
+    assert.equal(a.length, 1); assert.equal(a[0].passed, false);
+  });
+  await step('잘못된 답안 형식은 거부(400), 비어 있는 답안은 오답 처리', async () => {
+    assert.equal((await crs(U1, 'course.submit', { enrollmentId: xe, answers: [1, 2] })).status, 400);
+    assert.equal((await crs(U1, 'course.submit', { enrollmentId: xe })).status, 400);
+    assert.equal((await shim.pool.query("select count(*)::int n from course_attempts where enrollment_id=$1", [xe])).rows[0].n, 1, '거부된 제출은 횟수에 들어가지 않는다');
+  });
+  await step('합격: 합격 점수 이상이면 수료 처리되고 수료번호가 발급된다', async () => {
+    const r = await crs(U1, 'course.submit', { enrollmentId: xe, answers: { [q1.id]: 1, [q2.id]: 0, [q3.id]: 1 } });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.score, 100); assert.equal(r.json.passed, true); assert.equal(r.json.courseDone, true);
+    assert.match(r.json.certNo, /^CK-\d{4}-\d{6}$/);
+    const q = (await shim.pool.query("select status, completed_at from course_enrollments where id=$1", [xe])).rows[0];
+    assert.equal(q.status, 'completed'); assert.ok(q.completed_at);
+    assert.equal((await crs(U1, 'course.exam', { enrollmentId: xe })).status, 400, '수료 뒤에는 다시 응시할 수 없다');
+  });
+  await step('수료증: 이름·소속·과정명·시간·발급 기관이 발급 당시 값으로 저장되고 본인만 볼 수 있다', async () => {
+    const r = await crs(U1, 'course.cert', { enrollmentId: xe }); assert.equal(r.status, 200);
+    const c = r.json.cert;
+    assert.equal(c.name, '김현장'); assert.equal(c.dept, '설치'); assert.equal(c.courseTitle, '직장 내 괴롭힘 예방'); assert.equal(c.hours, 2); assert.equal(c.issuer, '쿠쿠 교육팀');
+    assert.ok(c.completedAt && c.issuedAt);
+    assert.equal((await crs(U2, 'course.cert', { enrollmentId: xe })).status, 404);
+    assert.equal((await crs(U1, 'course.cert', { enrollmentId: xe })).json.cert.certNo, c.certNo, '다시 열어도 같은 번호');
+    await shim.pool.query("update users set name='김현장(개명)', dept='본사' where id='u1'");
+    assert.equal((await crs(U1, 'course.cert', { enrollmentId: xe })).json.cert.name, '김현장', '이름이 바뀌어도 발급된 수료증은 그대로');
+    const g = await adm(A, 'cert.get', { enrollmentId: xe }); assert.equal(g.json.cert.name, '김현장');
+    const re = await adm(A, 'cert.reissue', { enrollmentId: xe });
+    assert.equal(re.json.cert.certNo, c.certNo, '재발급해도 번호는 그대로'); assert.equal(re.json.cert.name, '김현장(개명)'); assert.equal(re.json.cert.dept, '본사');
+    await shim.pool.query("update users set name='김현장', dept='설치' where id='u1'");
+  });
+  await step('수료번호는 사람마다 다르고 연속된다 + 시험 없는 과정도 수료하면 수료증 발급', async () => {
+    const certs = (await shim.pool.query("select cert_no from course_certs order by cert_no")).rows.map(r => r.cert_no);
+    assert.equal(new Set(certs).size, certs.length); assert.ok(certs.length >= 1);
+    // 위에서 수료한 시험 없는 과정(1단계 시험)의 수료도 증명서가 있다 — 이 시점에서는 삭제된 상태이므로 새로 하나 만든다
+    const pc = (await adm(A, 'course.save', { title: '시험 없는 과정' })).json.course;
+    const k = await uploadCourseFile(A, 'p.pdf', FAKE);
+    const pi = (await adm(A, 'item.add', { courseId: pc.id, title: '자료', r2Key: k, minSec: 0 })).json.item;
+    await adm(A, 'course.status', { id: pc.id, status: 'published' });
+    await adm(A, 'course.assign', { courseId: pc.id, userIds: ['u2'] });
+    const pe = (await shim.pool.query("select id from course_enrollments where course_id=$1", [pc.id])).rows[0].id;
+    await beat(U2, pe, pi.id, 0, { pos: 0, playing: true, reachedEnd: true });
+    const r = await beat(U2, pe, pi.id, 5, { pos: 0, playing: true, reachedEnd: true });
+    assert.equal(r.json.courseDone, true);
+    const c2 = (await crs(U2, 'course.cert', { enrollmentId: pe })).json.cert;
+    assert.notEqual(c2.certNo, (await crs(U1, 'course.cert', { enrollmentId: xe })).json.cert.certNo);
+    assert.equal(c2.issuer, '', '발급 기관을 정하지 않으면 빈 값(화면이 기본 문구를 쓴다)');
+    assert.equal(r.json.pct, 100);
+  });
+  await step('수료증 발급을 끈 과정은 발급하지 않는다', async () => {
+    const nc = (await adm(A, 'course.save', { title: '수료증 없는 과정', certEnabled: false })).json.course;
+    const k = await uploadCourseFile(A, 'n.pdf', FAKE);
+    const ni = (await adm(A, 'item.add', { courseId: nc.id, title: '자료', r2Key: k, minSec: 0 })).json.item;
+    await adm(A, 'course.status', { id: nc.id, status: 'published' });
+    await adm(A, 'course.assign', { courseId: nc.id, userIds: ['mgr'] });
+    const ne = (await shim.pool.query("select id from course_enrollments where course_id=$1", [nc.id])).rows[0].id;
+    await beat(MG, ne, ni.id, 0, { pos: 0, playing: true, reachedEnd: true });
+    assert.equal((await beat(MG, ne, ni.id, 5, { pos: 0, playing: true, reachedEnd: true })).json.courseDone, true);
+    assert.equal((await crs(MG, 'course.cert', { enrollmentId: ne })).status, 404);
+    assert.equal((await shim.pool.query("select count(*)::int n from course_certs where enrollment_id=$1", [ne])).rows[0].n, 0);
+  });
+  await step('응시 횟수를 모두 쓰면 막히고, 관리자가 "시험 횟수 초기화"하면 다시 응시할 수 있다', async () => {
+    const lc = (await adm(A, 'course.save', { title: '횟수 시험', requireExam: true, examMaxTries: 1, examPassScore: 100 })).json.course;
+    const k = await uploadCourseFile(A, 'l.pdf', FAKE);
+    const li = (await adm(A, 'item.add', { courseId: lc.id, title: '자료', r2Key: k, minSec: 0 })).json.item;
+    const lq = (await adm(A, 'q.save', { courseId: lc.id, text: '문제', choices: ['가', '나'], answerIdx: 0 })).json.question;
+    await adm(A, 'course.status', { id: lc.id, status: 'published' });
+    await adm(A, 'course.assign', { courseId: lc.id, userIds: ['u2'] });
+    const le = (await shim.pool.query("select id from course_enrollments where course_id=$1", [lc.id])).rows[0].id;
+    await beat(U2, le, li.id, 0, { pos: 0, playing: true, reachedEnd: true }); await beat(U2, le, li.id, 5, { pos: 0, playing: true, reachedEnd: true });
+    assert.equal((await crs(U2, 'course.submit', { enrollmentId: le, answers: { [lq.id]: 1 } })).json.passed, false);
+    assert.equal((await crs(U2, 'course.exam', { enrollmentId: le })).status, 409);
+    assert.equal((await crs(U2, 'course.submit', { enrollmentId: le, answers: { [lq.id]: 0 } })).status, 409, '횟수를 다 쓰면 정답이어도 제출 불가');
+    assert.equal((await crs(U2, 'course.detail', { enrollmentId: le })).json.exam.locked, true);
+    assert.equal((await adm(A, 'exam.reset', { id: le })).status, 200);
+    assert.equal((await crs(U2, 'course.exam', { enrollmentId: le })).status, 200);
+    assert.equal((await crs(U2, 'course.submit', { enrollmentId: le, answers: { [lq.id]: 0 } })).json.passed, true);
+  });
+  await step('이수 현황에 시험 점수·응시 횟수·수료번호가 나온다', async () => {
+    const r = await adm(A, 'course.report', { courseId: xc.id }); assert.equal(r.status, 200);
+    const row = r.json.rows.find(x => x.userId === 'u1');
+    assert.equal(row.status, 'completed'); assert.equal(row.tries, 2); assert.equal(row.bestScore, 100); assert.match(row.certNo, /^CK-/);
+  });
+  await step('기록 초기화하면 응시 기록·수료증도 지워지고 처음부터 다시 시작', async () => {
+    assert.equal((await adm(A, 'enroll.reset', { id: xe })).status, 200);
+    assert.equal((await shim.pool.query("select count(*)::int n from course_attempts where enrollment_id=$1", [xe])).rows[0].n, 0);
+    assert.equal((await shim.pool.query("select count(*)::int n from course_certs where enrollment_id=$1", [xe])).rows[0].n, 0);
+    assert.equal((await crs(U1, 'course.detail', { enrollmentId: xe })).json.enrollment.status, 'assigned');
+  });
+  await step('운영 보안: 새 표는 브라우저(anon) 권한이 없다(시험·수료증)', async () => {
+    const q = await shim.pool.query("select grantee, table_name from information_schema.role_table_grants where table_name in ('course_questions','course_attempts','course_certs') and grantee in ('anon','authenticated')");
+    assert.equal(q.rows.length, 0, JSON.stringify(q.rows));
+    const rls = await shim.pool.query("select relname, relrowsecurity from pg_class where relname in ('course_questions','course_attempts','course_certs')");
+    assert.equal(rls.rows.length, 3); assert.equal(rls.rows.every(r => r.relrowsecurity), true);
+  });
+
   console.log('\n통과 ' + pass + ' / 실패 ' + fails.length);
   if (fails.length) console.log('실패 목록:\n - ' + fails.join('\n - '));
   await Promise.all([shim.close(), s3.close(), srv.close()]); await shim.pool.end();

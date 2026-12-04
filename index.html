@@ -681,6 +681,42 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
 .ca-tbl th,.ca-tbl td{padding:7px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle;white-space:nowrap;}
 .ca-tbl th{font-size:11px;color:var(--text3);background:var(--bg3);}
 .ca-tbl .mt{font-size:10px;color:var(--text3);}
+.st-exam_pending{background:rgba(210,153,34,.18);color:#9a6700;}
+.crs-ov{position:fixed;inset:0;z-index:590;background:var(--bg);display:flex;flex-direction:column;}
+.crs-ov[hidden]{display:none;}
+.crs-ov-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top));background:var(--bg2);border-bottom:1px solid var(--border);}
+.crs-ov-bar b{flex:1;font-size:14px;}
+.crs-ov-body{flex:1;overflow-y:auto;padding:14px 16px calc(24px + env(safe-area-inset-bottom));max-width:760px;width:100%;margin:0 auto;}
+.ex-q{border:1px solid var(--border);border-radius:12px;background:var(--bg2);padding:14px;margin-bottom:12px;}
+.ex-q .tt{font-size:14px;font-weight:700;line-height:1.55;overflow-wrap:anywhere;margin-bottom:8px;}
+.ex-q label{display:flex;gap:8px;align-items:flex-start;padding:9px 8px;border-radius:8px;cursor:pointer;font-size:14px;line-height:1.5;overflow-wrap:anywhere;}
+.ex-q label:active,.ex-q label:hover{background:var(--bg3);}
+.ex-q input{margin-top:3px;flex:none;}
+.ex-res{text-align:center;padding:26px 10px;}
+.ex-res .sc{font-size:46px;font-weight:800;}
+.ex-res.pass .sc{color:#1f7a34;}
+.ex-res.fail .sc{color:var(--danger);}
+.cert-wrap{padding:6px 0;}
+.cert-page{background:#fff;color:#1a1f27;border:1px solid var(--border2);border-radius:6px;padding:10px;max-width:900px;margin:0 auto;}
+.cert-frame{border:3px double #2d5f8f;padding:clamp(16px,4vw,44px);text-align:center;font-family:'Noto Sans KR',serif;}
+.cert-brand{font-size:12px;letter-spacing:3px;color:#2d5f8f;font-weight:700;}
+.cert-title{font-size:clamp(26px,7vw,44px);letter-spacing:.4em;margin:14px 0 6px;font-weight:800;}
+.cert-no{font-size:12px;color:#57606a;margin-bottom:18px;}
+.cert-info{margin:0 auto 18px;border-collapse:collapse;text-align:left;font-size:clamp(13px,3.4vw,16px);}
+.cert-info th{padding:7px 14px 7px 0;color:#57606a;font-weight:600;white-space:nowrap;vertical-align:top;}
+.cert-info td{padding:7px 0;font-weight:700;overflow-wrap:anywhere;}
+.cert-text{font-size:clamp(13px,3.4vw,16px);line-height:1.8;margin:8px 0 22px;}
+.cert-date{font-size:clamp(13px,3.4vw,16px);margin-bottom:14px;}
+.cert-issuer{font-size:clamp(15px,4vw,20px);font-weight:800;}
+@media print{
+  @page{size:A4 landscape;margin:10mm;}
+  html.cert-print body>*:not(#crs-cert){display:none !important;}
+  html.cert-print #crs-cert{position:static;display:block !important;background:#fff;}
+  html.cert-print #crs-cert .crs-ov-bar{display:none;}
+  html.cert-print #crs-cert .crs-ov-body{padding:0;max-width:none;overflow:visible;}
+  html.cert-print .cert-page{border:0;max-width:none;}
+  html.cert-print .cert-frame{padding:28px 60px;}
+}
 .la-table{width:100%;border-collapse:collapse;font-size:12px;}
 .la-table th,.la-table td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;overflow-wrap:anywhere;}
 .la-table th{color:var(--text3);font-weight:700;font-size:11px;}
@@ -856,6 +892,15 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
     <div id="crs-body"></div>
   </div>
   <div class="bnav"><button class="bnav-btn" onclick="switchTab('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>챗봇</button><button class="bnav-btn" onclick="switchTab('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>대화이력</button><button class="bnav-btn" onclick="switchTab('notice')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>공지</button><button class="bnav-btn" onclick="switchTab('library')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>자료실</button><button class="bnav-btn active" onclick="switchTab('course')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>강의실</button><button class="bnav-btn" onclick="switchTab('mypage')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>마이페이지</button></div>
+</div>
+<!-- 교육과정: 시험·수료증 -->
+<div id="crs-exam" class="crs-ov" hidden role="dialog" aria-modal="true" aria-label="시험">
+  <div class="crs-ov-bar"><button type="button" class="btn btn-ghost btn-sm" onclick="crsExamClose()">✕ 닫기</button><b id="crs-exam-title">시험</b></div>
+  <div class="crs-ov-body" id="crs-exam-body"></div>
+</div>
+<div id="crs-cert" class="crs-ov" hidden role="dialog" aria-modal="true" aria-label="수료증">
+  <div class="crs-ov-bar"><button type="button" class="btn btn-ghost btn-sm" onclick="crsCertClose()">✕ 닫기</button><b>수료증</b><button type="button" class="btn btn-ghost btn-sm" id="crs-cert-re" style="display:none" onclick="caCertReissue()">재발급</button><button type="button" class="btn btn-primary btn-sm" onclick="crsCertPrint()">인쇄 / PDF 저장</button></div>
+  <div class="crs-ov-body"><div class="cert-wrap" id="crs-cert-body"></div></div>
 </div>
 <!-- 자료실 뷰어 (파일 주소를 화면에 노출하지 않고 메모리에서 렌더링) -->
 <div id="lib-viewer" class="lib-viewer" hidden role="dialog" aria-modal="true" aria-label="자료 보기">
@@ -1383,7 +1428,21 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
   <div class="form-group"><label class="form-label">구분</label><select class="form-input" id="cae-kind"><option value="law">법정교육</option><option value="intro">입문교육</option><option value="etc">일반교육</option></select></div>
   <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label class="form-label">수료 기한(배정 후 일수, 선택)</label><input class="form-input" id="cae-days" type="number" min="1" max="3650" placeholder="비우면 기한 없음"></div>
   <div class="form-group" style="flex:1;"><label class="form-label">수료증 교육시간</label><input class="form-input" id="cae-hours" type="number" min="0" step="0.5" value="1"></div></div>
+  <div class="form-group" style="border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;background:var(--bg2);">
+    <label style="font-size:13px;display:flex;gap:6px;align-items:center;font-weight:700;"><input type="checkbox" id="cae-exam" onchange="caEditToggle()"> 시험 필수 (학습을 마친 뒤 시험에 합격해야 수료)</label>
+    <div id="cae-exam-opts" style="display:flex;gap:10px;margin-top:8px;"><div style="flex:1;"><label class="form-label">합격 점수(점)</label><input class="form-input" id="cae-pass" type="number" min="1" max="100" value="60"></div><div style="flex:1;"><label class="form-label">최대 응시 횟수</label><input class="form-input" id="cae-tries" type="number" min="1" max="20" value="3"></div></div>
+  </div>
+  <div class="form-group"><label style="font-size:13px;display:flex;gap:6px;align-items:center;font-weight:700;"><input type="checkbox" id="cae-cert" checked> 수료증 발급</label>
+    <input class="form-input" id="cae-issuer" maxlength="100" placeholder="수료증에 적을 발급 기관 (비우면 CUCKOO ProGuide)" style="margin-top:6px;"></div>
   <div class="modal-actions"><button type="button" class="btn btn-ghost" onclick="closeModal('modal-ca-course')">취소</button><button type="button" class="btn btn-primary" onclick="caEditSave()">저장</button></div>
+</div></div>
+<div class="modal-overlay" id="modal-ca-q"><div class="modal" style="max-width:520px;">
+  <div class="modal-title" id="caq-title">시험 문제</div>
+  <input type="hidden" id="caq-id">
+  <div class="form-group"><label class="form-label">문제</label><textarea class="form-input" id="caq-text" rows="3" maxlength="1000"></textarea></div>
+  <div class="form-group"><label class="form-label">보기 (2~5개, 정답 칸을 선택하세요)</label><div id="caq-choices"></div></div>
+  <div class="form-group"><label class="form-label">배점</label><input class="form-input" id="caq-points" type="number" min="1" max="100" value="1" style="max-width:120px;"></div>
+  <div class="modal-actions"><button type="button" class="btn btn-ghost" onclick="closeModal('modal-ca-q')">취소</button><button type="button" class="btn btn-primary" onclick="caQSave()">저장</button></div>
 </div></div>
 <div class="modal-overlay" id="modal-la-text"><div class="modal" style="max-width:420px;">
   <div class="modal-title" id="lat-title"></div>
@@ -6260,6 +6319,7 @@ async function libApi(name,body){
 }
 function libReset(){
   CRS.list=null;CRS.detail=null;CRS.enroll=null;CA.data=null;CA.sel=null;CA.report=null;   // 교육과정 화면 상태도 비움
+  ['crs-exam','crs-cert'].forEach(id=>{const el=document.getElementById(id);if(el)el.hidden=true;});   // 시험·수료증 화면도 닫는다
   libToken=null;libLoginP=null;libLoginMsg='';libData=null;libLoadedAt=0;libPath=[];libQuery='';
   docImgCache.clear();   // 로그아웃하면 문서 사진 임시 주소도 버림
   if(typeof libCloseViewer==='function')libCloseViewer();
@@ -6592,7 +6652,7 @@ function libCloseViewer(){
  * 배정받은 과정만 보인다. 영상은 서버가 "실제 재생한 시간"을 세어 인정한다(앞으로 건너뛰기·배속 불가). 모든 판정은 서버(/api/course)가 한다. */
 const CRS={list:null,detail:null,enroll:null};
 const CRS_KIND={law:'법정교육',intro:'입문교육',etc:'일반교육'};
-const CRS_ST={assigned:'수강 전',in_progress:'학습 중',completed:'수료'};
+const CRS_ST={assigned:'수강 전',in_progress:'학습 중',exam_pending:'시험 대기',completed:'수료'};
 const crsApi=(action,body)=>libApi('course',Object.assign({action:action},body||{}));
 function crsDur(sec){sec=Math.max(0,Math.round(Number(sec)||0));const m=Math.floor(sec/60),s=sec%60;if(m>=60)return Math.floor(m/60)+'시간 '+(m%60)+'분';return m?m+'분'+(s?' '+s+'초':''):s+'초';}
 function crsDue(c){
@@ -6633,25 +6693,102 @@ function crsBack(){CRS.enroll=null;CRS.detail=null;renderCourse();}
 function crsDrawDetail(){
   const d=CRS.detail,body=document.getElementById('crs-body');if(!d)return;
   document.getElementById('crs-title').textContent='나의 강의실';
-  const done=d.enrollment.status==='completed';
+  const done=d.enrollment.status==='completed',ex=d.exam;
   const ic={video:'🎬',pdf:'📄',image:'🖼️'};
+  const learned=d.enrollment.status==='exam_pending'||done;
+  let extra='';
+  if(ex){
+    const st=done?('시험 합격'+(ex.best!=null?' · '+ex.best+'점':'')):(ex.locked?'응시 횟수를 모두 사용했습니다. 담당자에게 문의해 주세요.':learned?('합격 '+ex.passScore+'점 이상 · 응시 '+ex.used+'/'+ex.maxTries+'회'+(ex.best!=null?' · 최고 '+ex.best+'점':'')):'모든 학습 항목을 마치면 볼 수 있어요');
+    const can=d.enrollment.status==='exam_pending'&&!ex.locked;
+    extra+='<div class="lib-sec">시험</div><div class="lib-list"><button type="button" class="lib-row crs-item'+(done?' done':'')+'"'+(can?' onclick="crsOpenExam()"':' disabled style="opacity:.6;cursor:default"')+'><span class="ic">'+(done?'✅':'📝')+'</span><span class="tx"><div class="tt">시험 보기</div><div class="mt">'+libEsc(st)+'</div></span>'+(can?'<span class="go">›</span>':'')+'</button></div>';
+  }
+  if(done&&d.course.certEnabled)extra+='<div class="lib-sec">수료증</div><div class="lib-list"><button type="button" class="lib-row crs-item" onclick="crsShowCert()"><span class="ic">🏅</span><span class="tx"><div class="tt">수료증 보기</div><div class="mt">'+(d.cert?'수료번호 '+libEsc(d.cert.certNo)+' · ':'')+'인쇄하거나 PDF로 저장할 수 있어요</div></span><span class="go">›</span></button></div>';
   body.innerHTML='<button type="button" class="lib-up" onclick="crsBack()">‹ 내 강의실</button>'
     +'<div class="crs-head"><span class="badge badge-blue">'+libEsc(CRS_KIND[d.course.kind]||'교육')+'</span>'
     +'<div class="tt">'+libEsc(d.course.title)+'</div>'
     +(d.course.description?'<div class="ds">'+libEsc(d.course.description)+'</div>':'')
     +'<div class="crs-bar"><i style="width:'+d.enrollment.pct+'%"></i></div>'
-    +'<div class="mt"><span>진도 '+d.enrollment.pct+'%</span>'+crsDue({dueAt:d.enrollment.dueAt,status:d.enrollment.status})+'</div></div>'
+    +'<div class="mt"><span>학습 진도 '+d.enrollment.pct+'%</span>'+crsDue({dueAt:d.enrollment.dueAt,status:d.enrollment.status})+'</div></div>'
     +(done?'<div class="crs-ok">🎉 수료했습니다 ('+libDate(d.enrollment.completedAt)+')</div>'
-        :'<div class="la-note" style="margin:10px 2px;">필수 항목을 모두 끝까지 학습하면 수료됩니다. 영상은 <b>실제로 재생한 시간</b>만큼 인정되고 앞으로 건너뛸 수 없습니다(되감기는 가능). 일시정지하거나 화면을 벗어나면 시간은 쌓이지 않습니다.</div>')
+        :(d.enrollment.status==='exam_pending'?'<div class="crs-ok" style="background:rgba(210,153,34,.14);color:#9a6700;">📝 학습을 모두 마쳤습니다. 아래 시험에 합격하면 수료됩니다.</div>'
+        :'<div class="la-note" style="margin:10px 2px;">필수 항목을 모두 끝까지 학습하면 '+(ex?'시험을 볼 수 있고, 시험(합격 '+ex.passScore+'점 이상)에 합격하면 수료됩니다.':'수료됩니다.')+' 영상은 <b>실제로 재생한 시간</b>만큼 인정되고 앞으로 건너뛸 수 없습니다(되감기는 가능). 일시정지하거나 화면을 벗어나면 시간은 쌓이지 않습니다.</div>'))
     +'<div class="lib-sec">학습 항목</div><div class="lib-list">'
     +d.items.map((it,i)=>{
       const meta=it.fileType==='video'?('영상 '+crsDur(it.durationSec)+(it.done?'':(it.maxPos>1?' · '+Math.min(99,Math.floor(it.maxPos/it.durationSec*100))+'% 시청':''))):(it.fileType==='pdf'?'자료(PDF)':'자료(이미지)');
       return '<button type="button" class="lib-row crs-item'+(it.done?' done':'')+'" onclick="crsPlay('+i+')"><span class="ic">'+(it.done?'✅':ic[it.fileType]||'📄')+'</span><span class="tx"><div class="tt">'+libEsc(it.title)+(it.required?'':' <span class="lib-vbadge">선택</span>')+'</div><div class="mt">'+libEsc(meta)+(it.done?' · 완료':'')+'</div></span><span class="go">›</span></button>';
-    }).join('')+'</div>';
+    }).join('')+'</div>'+extra;
+}
+/* ── 시험 (정답은 서버만 안다: 화면은 문제·보기만 받고, 제출하면 점수만 돌려받는다) ── */
+const EX={data:null,order:[],ans:{},submitted:false};
+const crsShuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+async function crsOpenExam(){
+  const d=CRS.detail;if(!d)return;
+  try{
+    const r=await crsApi('course.exam',{enrollmentId:d.enrollment.id});
+    EX.data=r;EX.ans={};EX.submitted=false;
+    EX.order=crsShuffle(r.questions).map(q=>({q:q,opts:crsShuffle(q.choices.map((t,i)=>({i:i,t:t})))}));   // 문제·보기 순서는 매번 섞는다(보기 번호는 원래 번호로 보낸다)
+    crsExamDraw();document.getElementById('crs-exam').hidden=false;document.body.style.overflow='hidden';
+  }catch(e){showToast(e.message,'error');if(CRS.enroll)crsOpenCourse(CRS.enroll);}
+}
+function crsExamDraw(){
+  const r=EX.data;
+  document.getElementById('crs-exam-title').textContent=(CRS.detail?CRS.detail.course.title:'시험');
+  document.getElementById('crs-exam-body').innerHTML='<div class="la-note">합격 '+r.passScore+'점 이상 · 이번이 '+(r.used+1)+'번째 응시(최대 '+r.maxTries+'회). 제출하면 바로 채점되며, 제출한 뒤에는 고칠 수 없습니다.</div>'
+    +EX.order.map((o,n)=>'<div class="ex-q"><div class="tt">'+(n+1)+'. '+libEsc(o.q.text)+'</div>'
+      +o.opts.map(x=>'<label><input type="radio" name="exq'+n+'" onchange="EX.ans[\''+libEsc(o.q.id)+'\']='+x.i+'"> <span>'+libEsc(x.t)+'</span></label>').join('')+'</div>').join('')
+    +'<button type="button" class="btn btn-primary" style="width:100%;padding:13px;" onclick="crsExamSubmit()">제출하기</button>';
+  document.getElementById('crs-exam-body').scrollTop=0;
+}
+async function crsExamSubmit(){
+  const left=EX.order.length-Object.keys(EX.ans).length;
+  if(!confirm((left?'아직 답하지 않은 문제가 '+left+'개 있습니다(오답 처리됩니다).\n':'')+'제출할까요? 제출한 뒤에는 고칠 수 없습니다.'))return;
+  try{
+    const r=await crsApi('course.submit',{enrollmentId:CRS.detail.enrollment.id,answers:EX.ans});
+    EX.submitted=true;crsExamResult(r);
+  }catch(e){showToast(e.message,'error');}
+}
+function crsExamResult(r){
+  const more=!r.passed&&r.triesLeft>0;
+  document.getElementById('crs-exam-body').innerHTML='<div class="ex-res '+(r.passed?'pass':'fail')+'"><div style="font-size:14px;color:var(--text2)">'+(r.passed?'합격입니다 🎉':'아쉽게도 불합격입니다')+'</div><div class="sc">'+r.score+'점</div>'
+    +'<div class="la-note" style="margin-top:10px;">'+r.total+'문제 중 '+r.correct+'문제 정답 · 합격 점수 '+r.passScore+'점 · 응시 '+r.used+'/'+r.maxTries+'회</div>'
+    +(r.passed?'<div class="crs-ok">수료 처리되었습니다.'+(r.certNo?'<br>수료번호 '+libEsc(r.certNo):'')+'</div>':(more?'<div class="la-note">남은 응시 횟수는 '+r.triesLeft+'회입니다. 자료를 다시 보고 도전해 보세요.</div>':'<div class="la-note" style="color:var(--danger)">응시 횟수를 모두 사용했습니다. 담당자에게 문의해 주세요.</div>'))
+    +'<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px;">'
+    +(r.passed&&CRS.detail&&CRS.detail.course.certEnabled?'<button class="btn btn-primary" onclick="crsExamClose(true)">수료증 보기</button>':'')
+    +(more?'<button class="btn btn-primary" onclick="crsOpenExam()">다시 응시</button>':'')
+    +'<button class="btn btn-ghost" onclick="crsExamClose()">닫기</button></div></div>';
+}
+async function crsExamClose(toCert){
+  if(!EX.submitted&&Object.keys(EX.ans).length&&!confirm('시험을 닫으면 지금까지 고른 답이 사라집니다(응시 횟수는 줄지 않습니다). 닫을까요?'))return;
+  document.getElementById('crs-exam').hidden=true;document.body.style.overflow='';EX.submitted=true;
+  if(CRS.enroll)await crsOpenCourse(CRS.enroll);
+  if(toCert===true)crsShowCert();
+}
+/* ── 수료증 ── */
+let CERT_ADMIN=null;
+async function crsShowCert(){
+  const d=CRS.detail;if(!d)return;
+  try{const r=await crsApi('course.cert',{enrollmentId:d.enrollment.id});CERT_ADMIN=null;crsCertDraw(r.cert);}
+  catch(e){showToast(e.message,'error');}
+}
+function crsCertDraw(c){
+  const dt=x=>x?new Date(x).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'long',day:'numeric'}):'';
+  document.getElementById('crs-cert-body').innerHTML='<div class="cert-page"><div class="cert-frame"><div class="cert-brand">CUCKOO ProGuide</div><div class="cert-title">수 료 증</div><div class="cert-no">제 '+libEsc(c.certNo)+' 호</div>'
+    +'<table class="cert-info"><tr><th>성 명</th><td>'+libEsc(c.name)+'</td></tr>'+(c.dept?'<tr><th>소 속</th><td>'+libEsc(c.dept)+'</td></tr>':'')
+    +'<tr><th>교육과정</th><td>'+libEsc(c.courseTitle)+'</td></tr>'+(c.hours?'<tr><th>교육시간</th><td>'+libEsc(String(c.hours))+'시간</td></tr>':'')+'<tr><th>수 료 일</th><td>'+libEsc(dt(c.completedAt))+'</td></tr></table>'
+    +'<div class="cert-text">위 사람은 위 교육과정을 이수하였기에<br>이 증서를 수여합니다.</div><div class="cert-date">'+libEsc(dt(c.issuedAt))+'</div><div class="cert-issuer">'+libEsc(c.issuer||'CUCKOO ProGuide')+'</div></div></div>';
+  document.getElementById('crs-cert-re').style.display=CERT_ADMIN?'':'none';
+  document.getElementById('crs-cert').hidden=false;document.body.style.overflow='hidden';
+}
+function crsCertClose(){document.getElementById('crs-cert').hidden=true;document.body.style.overflow='';CERT_ADMIN=null;}
+function crsCertPrint(){
+  const h=document.documentElement;h.classList.add('cert-print');
+  const off=()=>{h.classList.remove('cert-print');window.removeEventListener('afterprint',off);};
+  window.addEventListener('afterprint',off);
+  setTimeout(()=>{window.print();setTimeout(off,1500);},50);
 }
 function crsPlay(i){
   const d=CRS.detail,it=d&&d.items[i];if(!it)return;
-  libOpenDoc(it.id,it.title,it.fileType,{enroll:d.enrollment.id,item:it.id});
+  libOpenDoc(it.id,it.title,it.fileType,{enroll:d.enrollment.id,item:it.id,wasPending:d.enrollment.status==='exam_pending'||d.enrollment.status==='completed'});
 }
 
 /* ── 뷰어 연결: 학습 신호(약 10초마다)를 서버로 보낸다 ── */
@@ -6666,6 +6803,7 @@ function crsBeatFor(ctx,extra){
       T.maxPos=Math.max(T.maxPos,j.maxPos||0);ctx.changed=true;
       if(j.itemDone&&!T.itemDone){T.itemDone=true;showToast('✅ 이 항목을 완료했습니다.','success');}
       if(j.courseDone&&!T.courseDone){T.courseDone=true;showToast('🎉 모든 학습을 마쳐 수료 처리되었습니다.','success');}
+      if(j.examPending&&!T.examToast&&!(ctx.wasPending)){T.examToast=true;showToast('📝 학습을 모두 마쳤습니다. 시험을 볼 수 있어요.','success');}
     }).catch(()=>{});     // 네트워크가 잠깐 끊겨도 학습은 계속된다(다음 신호부터 이어서 인정)
 }
 function crsStartTracking(r,run){
@@ -6782,12 +6920,21 @@ function caEdit(id){
   document.getElementById('cae-kind').value=c?c.kind:'law';
   document.getElementById('cae-days').value=c&&c.due_days?c.due_days:'';
   document.getElementById('cae-hours').value=c?Number(c.cert_hours):1;
+  document.getElementById('cae-exam').checked=!!(c&&c.require_exam);
+  document.getElementById('cae-pass').value=c?c.exam_pass_score:60;
+  document.getElementById('cae-tries').value=c?c.exam_max_tries:3;
+  document.getElementById('cae-cert').checked=c?c.cert_enabled!==false:true;
+  document.getElementById('cae-issuer').value=c&&c.cert_issuer?c.cert_issuer:'';
+  caEditToggle();
   document.getElementById('modal-ca-course').classList.add('open');
 }
+function caEditToggle(){document.getElementById('cae-exam-opts').style.display=document.getElementById('cae-exam').checked?'flex':'none';}
 async function caEditSave(){
   const id=document.getElementById('cae-id').value;
   const payload={id:id||undefined,title:document.getElementById('cae-name').value,description:document.getElementById('cae-desc').value,kind:document.getElementById('cae-kind').value,
-    dueDays:document.getElementById('cae-days').value||null,certHours:document.getElementById('cae-hours').value};
+    dueDays:document.getElementById('cae-days').value||null,certHours:document.getElementById('cae-hours').value,
+    requireExam:document.getElementById('cae-exam').checked,examPassScore:document.getElementById('cae-pass').value,examMaxTries:document.getElementById('cae-tries').value,
+    certEnabled:document.getElementById('cae-cert').checked,certIssuer:document.getElementById('cae-issuer').value};
   const r=await caAct('course.save',payload,id?'저장했습니다.':'과정을 만들었습니다.');
   if(!r)return;
   closeModal('modal-ca-course');
@@ -6816,11 +6963,11 @@ function caDrawDetail(){
   acts.push('<button class="btn btn-danger btn-sm" onclick="caDelete()">삭제</button>');
   caBody().innerHTML='<button type="button" class="lib-up" onclick="caBack()">‹ 과정 목록</button>'
     +'<div class="la-cat"><div class="la-head"><span class="nm" style="cursor:default">'+libEsc(c.title)+'</span>'+caStBadge(c.status)+'<span class="lv">'+libEsc(CRS_KIND[c.kind]||'교육')+'</span></div>'
-    +'<div class="la-doc" style="border-top:0"><div class="tx"><div class="mt">'+(c.description?libEsc(c.description)+' · ':'')+'수료증 교육시간 '+Number(c.cert_hours)+'시간'+(c.due_days?' · 배정 후 '+c.due_days+'일 이내 수료':'')+'</div></div><div class="la-acts">'+acts.join('')+'</div></div></div>'
+    +'<div class="la-doc" style="border-top:0"><div class="tx"><div class="mt">'+(c.description?libEsc(c.description)+' · ':'')+(c.cert_enabled===false?'수료증 없음':'수료증 교육시간 '+Number(c.cert_hours)+'시간')+(c.require_exam?' · 시험 필수(합격 '+c.exam_pass_score+'점, 최대 '+c.exam_max_tries+'회)':'')+(c.due_days?' · 배정 후 '+c.due_days+'일 이내 수료':'')+'</div></div><div class="la-acts">'+acts.join('')+'</div></div></div>'
     +'<div class="la-tabs" id="ca-tabs">'
-    +['items:구성(영상·자료)','assign:배정','report:이수 현황'].map(t=>{const [k,n]=t.split(':');return '<button type="button" class="'+(CA.tab===k?'active':'')+'" onclick="caTab(\''+k+'\')">'+n+'</button>';}).join('')+'</div>'
+    +['items:구성(영상·자료)','exam:시험','assign:배정','report:이수 현황'].map(t=>{const [k,n]=t.split(':');return '<button type="button" class="'+(CA.tab===k?'active':'')+'" onclick="caTab(\''+k+'\')">'+n+'</button>';}).join('')+'</div>'
     +'<div id="ca-tabbody"></div>';
-  if(CA.tab==='assign')caDrawAssign();else if(CA.tab==='report')caLoadReport();else caDrawItems();
+  if(CA.tab==='assign')caDrawAssign();else if(CA.tab==='report')caLoadReport();else if(CA.tab==='exam')caDrawExam();else caDrawItems();
 }
 function caTab(t){CA.tab=t;caDraw();}
 function caTabBody(){return document.getElementById('ca-tabbody');}
@@ -6898,6 +7045,44 @@ async function caItemDel(id){
   showToast('삭제했습니다.','success');await caReload();
 }
 
+/* ── 시험 문제 ── */
+function caQs(id){return CA.data.questions.filter(q=>q.course_id===id).sort((a,b)=>a.sort_order-b.sort_order);}
+function caDrawExam(){
+  const c=caCourse(CA.sel),L=caQs(c.id),tot=L.reduce((a,q)=>a+q.points,0);
+  caTabBody().innerHTML=(c.require_exam?'<div class="la-note">학습을 마친 수강자는 아래 문제로 시험을 봅니다(합격 '+c.exam_pass_score+'점 이상, 최대 '+c.exam_max_tries+'회). 문제·보기 순서는 수강자 화면에서 매번 섞이고, 정답은 서버에만 있어 수강자 화면으로 전달되지 않습니다. 총 배점 '+tot+'점.</div>'
+      :'<div class="la-note" style="color:var(--danger)">이 과정은 시험이 필수가 아닙니다. 문제를 미리 만들어 둘 수 있고, "정보 수정"에서 <b>시험 필수</b>를 켜면 적용됩니다.</div>')
+    +'<div class="la-bar"><button class="btn btn-primary" onclick="caQEdit(null)">＋ 문제 추가</button></div>'
+    +'<div class="la-cat"><div class="la-body">'
+    +(L.length?L.map((q,k)=>'<div class="la-doc"><div class="tx"><div class="tt">'+(k+1)+'. '+libEsc(q.text)+' <span class="la-vis">'+q.points+'점</span></div>'
+        +'<div class="mt">'+q.choices.map((t,i)=>(i===q.answer_idx?'<b style="color:#1f7a34">✔ ':'')+(i+1)+') '+libEsc(t)+(i===q.answer_idx?'</b>':'')).join(' &nbsp; ')+'</div></div>'
+        +'<div class="la-acts"><button class="btn btn-ghost" '+(k?'':'disabled ')+'onclick="caQMove(\''+q.id+'\',-1)">↑</button><button class="btn btn-ghost" '+(k<L.length-1?'':'disabled ')+'onclick="caQMove(\''+q.id+'\',1)">↓</button>'
+        +'<button class="btn btn-ghost" onclick="caQEdit(\''+q.id+'\')">수정</button><button class="btn btn-danger" onclick="caQDel(\''+q.id+'\')">삭제</button></div></div>').join(''):'<div class="la-empty">아직 문제가 없습니다.</div>')
+    +'</div></div>';
+}
+function caQChoiceRow(i,text,on){return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;"><label style="font-size:12px;white-space:nowrap;display:flex;gap:4px;align-items:center;"><input type="radio" name="caq-ans" value="'+i+'"'+(on?' checked':'')+'> 정답</label><input class="form-input caq-ch" maxlength="300" placeholder="보기 '+(i+1)+(i>1?' (선택)':'')+'" value="'+libEsc(text||'')+'"></div>';}
+function caQEdit(id){
+  const q=id?CA.data.questions.find(x=>x.id===id):null;
+  document.getElementById('caq-title').textContent=q?'문제 수정':'문제 추가';
+  document.getElementById('caq-id').value=q?q.id:'';
+  document.getElementById('caq-text').value=q?q.text:'';
+  document.getElementById('caq-points').value=q?q.points:1;
+  const ch=q?q.choices.slice():['','','',''];while(ch.length<5)ch.push('');
+  document.getElementById('caq-choices').innerHTML=ch.map((t,i)=>caQChoiceRow(i,t,q?i===q.answer_idx:i===0)).join('');
+  document.getElementById('modal-ca-q').classList.add('open');
+}
+async function caQSave(){
+  const id=document.getElementById('caq-id').value;
+  const rows=[...document.querySelectorAll('#caq-choices > div')].map(d=>({t:d.querySelector('.caq-ch').value.trim(),ans:d.querySelector('input[type=radio]').checked}));
+  const picked=rows.findIndex(r=>r.ans);
+  const choices=[];let ansIdx=-1;rows.forEach((r,i)=>{if(r.t){if(i===picked)ansIdx=choices.length;choices.push(r.t);}});   // 빈 보기는 건너뛰고 정답 번호를 다시 계산
+  if(choices.length<2){showToast('보기를 2개 이상 입력해 주세요.','error');return;}
+  if(ansIdx<0){showToast('정답으로 고른 보기가 비어 있습니다. 정답을 다시 선택해 주세요.','error');return;}
+  const r=await caAct('q.save',{id:id||undefined,courseId:CA.sel,text:document.getElementById('caq-text').value,choices:choices,answerIdx:ansIdx,points:document.getElementById('caq-points').value},'저장했습니다.');
+  if(r)closeModal('modal-ca-q');
+}
+const caQMove=(id,dir)=>caAct('q.move',{id:id,dir:dir});
+async function caQDel(id){const q=CA.data.questions.find(x=>x.id===id);if(!q||!confirm('이 문제를 삭제할까요?\n\n'+q.text.slice(0,60)))return;await caAct('q.delete',{id:id},'삭제했습니다.');}
+
 /* ── 배정 ── */
 function caDrawAssign(){
   const c=caCourse(CA.sel),D=CA.data;
@@ -6932,7 +7117,7 @@ async function caLoadReport(){
   catch(e){tb.innerHTML='<div class="lib-msg">'+libEsc(e.message)+'</div>';return;}
   caDrawReport();
 }
-const CA_ST_TXT={assigned:'수강 전',in_progress:'학습 중',completed:'수료'};
+const CA_ST_TXT={assigned:'수강 전',in_progress:'학습 중',exam_pending:'시험 대기',completed:'수료'};
 function caRows(){
   const q=CA.repQ.trim().toLowerCase();
   return CA.report.rows.filter(r=>(CA.repOnly==='all'||(CA.repOnly==='done'?r.status==='completed':r.status!=='completed'))&&(!q||(r.name||'').toLowerCase().includes(q)||r.userId.toLowerCase().includes(q)||(r.dept||'').toLowerCase().includes(q)));
@@ -6947,18 +7132,26 @@ function caDrawReport(){
 }
 function caDrawReportRows(){
   const rows=caRows(),el=document.getElementById('ca-rep');if(!el)return;
-  el.innerHTML=rows.length?'<div style="overflow-x:auto;"><table class="ca-tbl"><thead><tr><th>이름</th><th>소속</th><th>상태</th><th>진도</th><th>시청 시간</th><th>기한</th><th>수료일</th><th></th></tr></thead><tbody>'
+  el.innerHTML=rows.length?'<div style="overflow-x:auto;"><table class="ca-tbl"><thead><tr><th>이름</th><th>소속</th><th>상태</th><th>진도</th><th>시청 시간</th>'+(CA.report.course.require_exam?'<th>시험</th>':'')+'<th>기한</th><th>수료일</th><th>수료번호</th><th></th></tr></thead><tbody>'
     +rows.map(r=>'<tr><td>'+libEsc(r.name||r.userId)+'<div class="mt">'+libEsc(r.userId)+'</div></td><td>'+libEsc(r.dept)+'</td><td><span class="st st-'+libEsc(r.status)+'">'+libEsc(CA_ST_TXT[r.status]||'')+'</span></td>'
-      +'<td>'+r.pct+'% <span class="mt">('+r.doneCount+'/'+r.total+')</span></td><td>'+crsDur(r.watchedSec)+'</td><td>'+libEsc(libDate(r.dueAt))+'</td><td>'+libEsc(libDate(r.completedAt))+'</td>'
-      +'<td class="la-acts"><button class="btn btn-ghost" onclick="caEnrollReset(\''+r.id+'\')">기록 초기화</button><button class="btn btn-danger" onclick="caEnrollRemove(\''+r.id+'\')">배정 취소</button></td></tr>').join('')+'</tbody></table></div>'
+      +'<td>'+r.pct+'% <span class="mt">('+r.doneCount+'/'+r.total+')</span></td><td>'+crsDur(r.watchedSec)+'</td>'+(CA.report.course.require_exam?'<td>'+(r.tries?r.bestScore+'점 <span class="mt">('+r.tries+'회)</span>':'-')+'</td>':'')+'<td>'+libEsc(libDate(r.dueAt))+'</td><td>'+libEsc(libDate(r.completedAt))+'</td><td>'+libEsc(r.certNo||'')+'</td>'
+      +'<td class="la-acts">'+(r.certNo?'<button class="btn btn-ghost" onclick="caCert(\''+r.id+'\')">수료증</button>':'')+(CA.report.course.require_exam&&r.tries&&r.status!=='completed'?'<button class="btn btn-ghost" onclick="caExamReset(\''+r.id+'\')">시험 횟수 초기화</button>':'')+'<button class="btn btn-ghost" onclick="caEnrollReset(\''+r.id+'\')">기록 초기화</button><button class="btn btn-danger" onclick="caEnrollRemove(\''+r.id+'\')">배정 취소</button></td></tr>').join('')+'</tbody></table></div>'
     :'<div class="la-empty">조건에 맞는 수강자가 없습니다.</div>';
 }
+async function caCert(eid){
+  try{const r=await caApi('cert.get',{enrollmentId:eid});CERT_ADMIN=eid;crsCertDraw(r.cert);}catch(e){showToast(e.message,'error');}
+}
+async function caCertReissue(){
+  if(!CERT_ADMIN||!confirm('수료번호는 그대로 두고 이름·소속·과정명을 지금 값으로 다시 저장할까요?'))return;
+  try{const r=await caApi('cert.reissue',{enrollmentId:CERT_ADMIN});crsCertDraw(r.cert);showToast('재발급했습니다.','success');}catch(e){showToast(e.message,'error');}
+}
+async function caExamReset(id){const r=CA.report.rows.find(x=>x.id===id);if(!r||!confirm((r.name||r.userId)+'님의 시험 응시 기록을 지우고 다시 응시할 수 있게 할까요?'))return;if(await caAct('exam.reset',{id:id},'다시 응시할 수 있게 했습니다.'))caLoadReport();}
 async function caEnrollReset(id){const r=CA.report.rows.find(x=>x.id===id);if(!r||!confirm((r.name||r.userId)+'님의 학습 기록을 모두 지우고 처음부터 다시 듣게 할까요?'))return;if(await caAct('enroll.reset',{id:id},'초기화했습니다.'))caLoadReport();}
 async function caEnrollRemove(id){const r=CA.report.rows.find(x=>x.id===id);if(!r||!confirm((r.name||r.userId)+'님의 배정을 취소할까요?\n학습 기록도 함께 삭제됩니다.'))return;if(await caAct('enroll.remove',{id:id},'배정을 취소했습니다.'))caLoadReport();}
 function caCsv(){
   const rows=caRows(),q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
-  const head=['이름','아이디','소속','상태','진도(%)','완료 항목','전체 항목','시청 시간(분)','배정일','기한','수료일'];
-  const lines=[head.map(q).join(',')].concat(rows.map(r=>[r.name,r.userId,r.dept,CA_ST_TXT[r.status]||'',r.pct,r.doneCount,r.total,Math.round(r.watchedSec/60),libDate(r.assignedAt),libDate(r.dueAt),libDate(r.completedAt)].map(q).join(',')));
+  const head=['이름','아이디','소속','상태','진도(%)','완료 항목','전체 항목','시청 시간(분)','시험 최고점','응시 횟수','배정일','기한','수료일','수료번호'];
+  const lines=[head.map(q).join(',')].concat(rows.map(r=>[r.name,r.userId,r.dept,CA_ST_TXT[r.status]||'',r.pct,r.doneCount,r.total,Math.round(r.watchedSec/60),r.bestScore==null?'':r.bestScore,r.tries||'',libDate(r.assignedAt),libDate(r.dueAt),libDate(r.completedAt),r.certNo||''].map(q).join(',')));
   const blob=new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='이수현황_'+(CA.report.course.title||'과정').replace(/[\\/:*?"<>|]/g,'_')+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
 }

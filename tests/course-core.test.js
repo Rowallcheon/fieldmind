@@ -2,7 +2,7 @@
 // 교육과정 진도 판정(순수 함수) 시험: node --test tests/course-core.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { applyBeat, courseStatus, itemFraction, dueAtFrom } = require('../api/_lib/course-core');
+const { applyBeat, courseStatus, itemFraction, dueAtFrom, gradeExam, formatCertNo } = require('../api/_lib/course-core');
 
 const VIDEO = { id: 'v', file_type: 'video', duration_sec: 100, min_sec: 30, required: true };
 const DOC = { id: 'd', file_type: 'pdf', duration_sec: null, min_sec: 30, required: true };
@@ -141,4 +141,20 @@ test('신호 간격이 60초를 넘으면 그 구간은 인정되지 않고, 60�
 test('기한 계산', () => {
   assert.equal(dueAtFrom(null, T0), null);
   assert.equal(dueAtFrom(7, T0), new Date(T0 + 7 * 86400000).toISOString());
+});
+
+test('시험 채점: 배점 합 비율(반올림), 정답이 아니거나 형식이 틀린 답은 오답', () => {
+  const qs = [{ id: 'a', answer_idx: 1, points: 1 }, { id: 'b', answer_idx: 0, points: 2 }, { id: 'c', answer_idx: 2, points: 1 }];
+  assert.deepEqual(gradeExam(qs, { a: 1, b: 0, c: 2 }), { score: 100, correct: 3, total: 3, earned: 4, totalPoints: 4 });
+  assert.equal(gradeExam(qs, { a: 1, b: 3, c: 2 }).score, 50);           // 1+1 / 4
+  assert.equal(gradeExam(qs, { a: 1 }).score, 25);                        // 안 푼 문제는 오답
+  assert.equal(gradeExam(qs, { a: '1', b: 0, c: null }).score, 50, '문자열·null 은 오답');   // b(2점)만 정답
+  assert.equal(gradeExam(qs, null).score, 0);
+  assert.equal(gradeExam([], {}).score, 0);
+  assert.equal(gradeExam([{ id: 'x', answer_idx: 0, points: 1 }, { id: 'y', answer_idx: 0, points: 1 }, { id: 'z', answer_idx: 0, points: 1 }], { x: 0, y: 0 }).score, 67);   // 66.7 → 67
+});
+
+test('수료번호 표기', () => {
+  assert.equal(formatCertNo(2026, 1), 'CK-2026-000001');
+  assert.equal(formatCertNo(2026, 123456), 'CK-2026-123456');
 });

@@ -84,4 +84,24 @@ function dueAtFrom(dueDays, nowMs) {
   return Number.isFinite(d) && d > 0 ? new Date(nowMs + d * 86400000).toISOString() : null;
 }
 
-module.exports = { applyBeat, itemFraction, courseStatus, dueAtFrom, BEAT_MAX_CREDIT_SEC, BEAT_GAP_RESET_SEC, START_SLACK_SEC, END_SLACK_SEC };
+/**
+ * 시험 채점 (정답은 서버에만 있다)
+ * questions: [{ id, answer_idx, points }], answers: { [문제 id]: 선택한 보기 번호(0부터) }
+ * 점수 = 맞힌 문항의 배점 합 ÷ 전체 배점 × 100 (반올림)
+ */
+function gradeExam(questions, answers) {
+  const a = answers && typeof answers === 'object' ? answers : {};
+  let earned = 0, totalPoints = 0, correct = 0;
+  for (const q of questions) {
+    const pts = Math.max(0, toNum(q.points, 1));
+    totalPoints += pts;
+    const v = a[q.id];
+    if (Number.isInteger(v) && v === q.answer_idx) { earned += pts; correct++; }
+  }
+  return { score: totalPoints > 0 ? Math.round(earned / totalPoints * 100) : 0, correct, total: questions.length, earned, totalPoints };
+}
+
+/** 수료번호 표기: CK-2026-000123 */
+const formatCertNo = (year, seq) => 'CK-' + year + '-' + String(seq).padStart(6, '0');
+
+module.exports = { gradeExam, formatCertNo, applyBeat, itemFraction, courseStatus, dueAtFrom, BEAT_MAX_CREDIT_SEC, BEAT_GAP_RESET_SEC, START_SLACK_SEC, END_SLACK_SEC };

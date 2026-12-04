@@ -3,6 +3,7 @@
 // 설계: docs/교육과정_설계서.md — 무료 서버 함수 한도(12개) 때문에 새 함수 파일을 만들지 않고 기존 관리 함수에 연결한다.
 const { HttpError } = require('./http');
 const { courseStatus, dueAtFrom } = require('./course-core');
+const { issueCert, reissueCert, findCert, pub: pubCert } = require('./course-cert');
 
 const KINDS = ['law', 'intro', 'etc'];
 const STATUSES = ['draft', 'published', 'stopped'];
@@ -31,13 +32,14 @@ const chunks = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i +
 const actions = {
   /** 관리 화면에 필요한 전부: 과정·구성·수강 현황 요약·배정에 쓸 회원/그룹 */
   async 'course.overview'({ db }) {
-    const [courses, items, enrolls, users, groups, members] = await Promise.all([
+    const [courses, items, enrolls, users, groups, members, questions] = await Promise.all([
       db.selectAll('courses', { select: '*', order: 'created_at.desc,id' }),
       db.selectAll('course_items', { select: 'id,course_id,sort_order,title,file_type,file_size,duration_sec,min_sec,required,created_at', order: 'course_id,sort_order,created_at,id' }),
       db.selectAll('course_enrollments', { select: 'id,course_id,status', order: 'id' }),
       db.selectAll('users', { select: 'id,name,dept,role,status', order: 'id' }),
       db.selectAll('groups', { select: 'id,name', order: 'id' }),
       db.selectAll('group_members', { select: 'group_id,user_id', order: 'group_id,user_id' }),
+      db.selectAll('course_questions', { select: 'id,course_id,sort_order,text,choices,answer_idx,points', order: 'course_id,sort_order,created_at,id' }),
     ]);
     const stat = new Map();
     for (const e of enrolls) {
@@ -47,7 +49,7 @@ const actions = {
     }
     return {
       courses: courses.map(c => Object.assign({}, c, { enrollTotal: (stat.get(c.id) || {}).total || 0, enrollCompleted: (stat.get(c.id) || {}).completed || 0 })),
-      items, users: users.filter(u => u.status === 'active'), groups, members,
+      items, questions, users: users.filter(u => u.status === 'active'), groups, members,
     };
   },
 
@@ -57,6 +59,11 @@ const actions = {
       description: str(body.description, 2000, '설명', true),
       kind: KINDS.includes(body.kind) ? body.kind : 'etc',
       due_days: intIn(body.dueDays, 1, 3650, '수료 기한(일)', true),
+      require_exam: body.requireExam === true,
+      exam_pass_score: intIn(body.examPassScore === undefined || body.examPassScore === '' ? 60 : body.examPassScore, 1, 100, '합격 점수'),
+      exam_max_tries: intIn(body.examMaxTries === undefined || body.examMaxTries === '' ? 3 : body.examMaxTries, 1, 20, '응시 횟수'),
+      cert_enabled: body.certEnabled !== false,
+      cert_issuer: str(body.certIssuer, 100, '발급 기관', true),
       cert_hours: (() => { const n = Number(body.certHours === undefined || body.certHours === '' ? 1 : body.certHours); if (!Number.isFinite(n) || n < 0 || n > 999) throw new HttpError(400, '교육 시간이 올바르지 않습니다.'); return Math.round(n * 10) / 10; })(),
       updated_at: new Date().toISOString(),
     };
@@ -80,6 +87,7 @@ const actions = {
     if (body.status === 'published') {
       const items = await db.select('course_items', { select: 'id,required', filters: [['course_id', 'eq', body.id]] });
       if (!items.some(i => i.required)) throw new HttpError(400, '필수 항목이 하나 이상 있어야 공개할 수 있습니다. 영상이나 자료를 먼저 추가해 주세요.');
+      if (cur.require_exam && !(await db.selectCount('course_questions', { select: 'id', filters: [['course_id', 'eq', body.id]] }))) throw new HttpError(400, '시험이 필수인 과정은 문제가 1개 이상 있어야 공개할 수 있습니다. "시험" 탭에서 문제를 추가해 주세요.');
     }
     return { course: (await db.update('courses', [['id', 'eq', body.id]], { status: body.status, updated_at: new Date().toISOString() }))[0] };
   },
@@ -185,8 +193,71 @@ const actions = {
   async 'enroll.reset'({ db, body }) {
     needUuid(body.id, '수강');
     await db.remove('course_progress', [['enrollment_id', 'eq', body.id]]);
+    await db.remove('course_attempts', [['enrollment_id', 'eq', body.id]]);
+    await db.remove('course_certs', [['enrollment_id', 'eq', body.id]]);
     await db.update('course_enrollments', [['id', 'eq', body.id]], { status: 'assigned', started_at: null, completed_at: null });
     return { ok: true };
+  },
+
+  /* ── 시험 문제 ── */
+  async 'q.save'({ db, body }) {
+    needUuid(body.courseId, '과정');
+    if (!(await one(db, 'courses', body.courseId, 'id'))) throw new HttpError(404, '과정을 찾을 수 없습니다.');
+    const choices = Array.isArray(body.choices) ? body.choices.map(c => (typeof c === 'string' ? c.trim() : '')).filter(Boolean) : [];
+    if (choices.length < 2 || choices.length > 5) throw new HttpError(400, '보기는 2~5개여야 합니다.');
+    if (choices.some(c => c.length > 300)) throw new HttpError(400, '보기가 너무 깁니다. (300자 이하)');
+    const ans = Number(body.answerIdx);
+    if (!Number.isInteger(ans) || ans < 0 || ans >= choices.length) throw new HttpError(400, '정답을 선택해 주세요.');
+    const row = { text: str(body.text, 1000, '문제'), choices, answer_idx: ans, points: body.points === undefined || body.points === '' ? 1 : intIn(body.points, 1, 100, '배점') };
+    if (body.id) {
+      needUuid(body.id, '문제');
+      const cur = await one(db, 'course_questions', body.id);
+      if (!cur || cur.course_id !== body.courseId) throw new HttpError(404, '문제를 찾을 수 없습니다.');
+      return { question: (await db.update('course_questions', [['id', 'eq', body.id]], row))[0] };
+    }
+    const last = await db.select('course_questions', { select: 'sort_order', filters: [['course_id', 'eq', body.courseId]], order: 'sort_order.desc', limit: 1 });
+    return { question: (await db.insert('course_questions', [Object.assign({ course_id: body.courseId, sort_order: last.length ? last[0].sort_order + 1 : 0 }, row)]))[0] };
+  },
+  async 'q.delete'({ db, body }) {
+    needUuid(body.id, '문제');
+    await db.remove('course_questions', [['id', 'eq', body.id]]);
+    return { ok: true };
+  },
+  async 'q.move'({ db, body }) {
+    needUuid(body.id, '문제');
+    const cur = await one(db, 'course_questions', body.id);
+    if (!cur) throw new HttpError(404, '문제를 찾을 수 없습니다.');
+    const list = await db.select('course_questions', { select: 'id,sort_order', filters: [['course_id', 'eq', cur.course_id]], order: 'sort_order,created_at,id' });
+    const i = list.findIndex(x => x.id === cur.id), j = i + (Number(body.dir) < 0 ? -1 : 1);
+    if (j < 0 || j >= list.length) return { ok: true };
+    [list[i], list[j]] = [list[j], list[i]];
+    for (let k = 0; k < list.length; k++) if (list[k].sort_order !== k) await db.update('course_questions', [['id', 'eq', list[k].id]], { sort_order: k });
+    return { ok: true };
+  },
+  /** 응시 횟수를 다 쓴 수강자가 다시 볼 수 있게 응시 기록을 지운다 */
+  async 'exam.reset'({ db, body }) {
+    needUuid(body.id, '수강');
+    await db.remove('course_attempts', [['enrollment_id', 'eq', body.id]]);
+    return { ok: true };
+  },
+
+  /* ── 수료증 ── */
+  async 'cert.get'({ db, body }) {
+    needUuid(body.enrollmentId, '수강');
+    const e = await one(db, 'course_enrollments', body.enrollmentId);
+    if (!e) throw new HttpError(404, '수강 기록을 찾을 수 없습니다.');
+    if (e.status !== 'completed') throw new HttpError(400, '수료한 수강자만 수료증이 있습니다.');
+    const c = await one(db, 'courses', e.course_id);
+    if (!c.cert_enabled) throw new HttpError(404, '이 과정은 수료증을 발급하지 않습니다.');
+    return { cert: pubCert(await issueCert(db, e, c)) };
+  },
+  async 'cert.reissue'({ db, body }) {
+    needUuid(body.enrollmentId, '수강');
+    const e = await one(db, 'course_enrollments', body.enrollmentId);
+    if (!e || e.status !== 'completed') throw new HttpError(400, '수료한 수강자만 수료증을 재발급할 수 있습니다.');
+    const c = await one(db, 'courses', e.course_id);
+    if (!c.cert_enabled) throw new HttpError(404, '이 과정은 수료증을 발급하지 않습니다.');
+    return { cert: pubCert(await reissueCert(db, e, c)) };
   },
 
   /** 과정별 이수 현황: 사람별 진도·시청 시간·수료일 */
@@ -198,6 +269,11 @@ const actions = {
     const enrolls = await db.selectAll('course_enrollments', { select: '*', filters: [['course_id', 'eq', body.courseId]], order: 'id' });
     const prog = items.length ? await db.selectAll('course_progress', { select: '*', filters: [['item_id', 'in', items.map(i => i.id)]], order: 'enrollment_id,item_id' }) : [];
     const users = new Map((await db.selectAll('users', { select: 'id,name,dept', order: 'id' })).map(u => [u.id, u]));
+    const eids = enrolls.map(e => e.id);
+    const attempts = course.require_exam && eids.length ? await db.selectAll('course_attempts', { select: 'enrollment_id,score,passed', filters: [['enrollment_id', 'in', eids]], order: 'enrollment_id,submitted_at' }) : [];
+    const certs = eids.length ? await db.selectAll('course_certs', { select: 'enrollment_id,cert_no', filters: [['enrollment_id', 'in', eids]], order: 'enrollment_id' }) : [];
+    const attBy = new Map(), certBy = new Map(certs.map(c => [c.enrollment_id, c.cert_no]));
+    for (const a of attempts) { if (!attBy.has(a.enrollment_id)) attBy.set(a.enrollment_id, []); attBy.get(a.enrollment_id).push(a); }
     const byEnroll = new Map();
     for (const p of prog) { if (!byEnroll.has(p.enrollment_id)) byEnroll.set(p.enrollment_id, new Map()); byEnroll.get(p.enrollment_id).set(p.item_id, p); }
     const rows = enrolls.map(e => {
@@ -206,7 +282,8 @@ const actions = {
       const u = users.get(e.user_id) || {};
       let watched = 0; pm.forEach(p => { watched += Number(p.watched_sec) || 0; });
       return {
-        id: e.id, userId: e.user_id, name: u.name || '', dept: u.dept || '', status: e.status, pct: e.status === 'completed' ? 100 : st.pct,
+        id: e.id, userId: e.user_id, name: u.name || '', dept: u.dept || '', status: e.status, pct: e.status === 'completed' || e.status === 'exam_pending' ? 100 : st.pct,
+        tries: (attBy.get(e.id) || []).length, bestScore: (attBy.get(e.id) || []).length ? Math.max(...attBy.get(e.id).map(a => a.score)) : null, certNo: certBy.get(e.id) || null,
         doneCount: st.doneCount, total: st.total, watchedSec: Math.round(watched), assignedAt: e.assigned_at, dueAt: e.due_at, startedAt: e.started_at, completedAt: e.completed_at,
       };
     }).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'));

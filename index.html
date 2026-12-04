@@ -6531,7 +6531,7 @@ function libCloseViewer(){
 
 /* ════════ 원본 자료실 — 관리자 (설계서: docs/원본자료실_설계서.md) ════════
  * 자료실 테이블은 브라우저에서 직접 접근할 수 없으므로 모든 관리는 서버 함수(/api/library-admin)를 거친다. */
-const LA={data:null,tab:'tree',closed:new Set(),vers:new Set(),logDoc:'',logPage:0,text:null,select:null,up:null,acc:null,mem:null};
+const LA={data:null,tab:'tree',open:new Set(),vers:new Set(),logDoc:'',logPage:0,text:null,select:null,up:null,acc:null,mem:null};
 const LA_LV=['','대그룹','중그룹','소그룹'];
 const LA_R2_LIMIT=10*1024*1024*1024;
 const laBody=()=>document.getElementById('la-body');
@@ -6603,7 +6603,7 @@ function laDrawTree(){
   const top=laKids(null);
   const reachable=new Set();LA.data.docs.filter(d=>d.is_latest).forEach(d=>laOldChain(d).forEach(o=>reachable.add(o.id)));
   LA.orphans=LA.data.docs.filter(d=>!d.is_latest&&!reachable.has(d.id));
-  let h='<div class="la-bar"><button type="button" class="btn btn-primary btn-sm" onclick="laCatAdd(null)">＋ 대그룹 추가</button><button type="button" class="btn btn-ghost btn-sm" onclick="laUploadOpen(null)">⬆ 자료 올리기</button><button type="button" class="btn btn-ghost btn-sm" onclick="lafOpen(\'pc\')">📁 폴더 통째로 올리기</button><button type="button" class="btn btn-ghost btn-sm" onclick="lafOpen(\'drive\')">☁ 구글 드라이브에서 가져오기</button><span class="sp"></span><button type="button" class="btn btn-ghost btn-sm" onclick="renderLibAdmin(true)">새로고침</button></div>'
+  let h='<div class="la-bar"><button type="button" class="btn btn-primary btn-sm" onclick="laCatAdd(null)">＋ 대그룹 추가</button><button type="button" class="btn btn-ghost btn-sm" onclick="laUploadOpen(null)">⬆ 자료 올리기</button><button type="button" class="btn btn-ghost btn-sm" onclick="lafOpen(\'pc\')">📁 폴더 통째로 올리기</button><button type="button" class="btn btn-ghost btn-sm" onclick="lafOpen(\'drive\')">☁ 구글 드라이브에서 가져오기</button><button type="button" class="btn btn-ghost btn-sm" onclick="laExpandAll()">모두 펼치기</button><button type="button" class="btn btn-ghost btn-sm" onclick="laCollapseAll()">모두 접기</button><span class="sp"></span><button type="button" class="btn btn-ghost btn-sm" onclick="renderLibAdmin(true)">새로고침</button></div>'
     +'<p class="la-note">분류는 대그룹 › 중그룹 › 소그룹 3단계까지 만들 수 있고, 자료는 어느 단계에든 올릴 수 있습니다. 🔒 공개 범위를 정하지 않으면 상위 분류의 설정을 따르고, 대그룹의 기본값은 전체 공개입니다.</p>';
   h+=top.length?top.map(laCatHtml).join(''):'<div class="lib-empty">아직 분류가 없습니다.<br>「＋ 대그룹 추가」로 첫 분류를 만들어 주세요.</div>';
   document.getElementById('la-body').innerHTML=h;
@@ -6619,7 +6619,7 @@ function laDocRow(d,old){
   return h;
 }
 function laCatHtml(c){
-  const kids=laKids(c.id),open=!LA.closed.has(c.id);
+  const kids=laKids(c.id),open=LA.open.has(c.id);
   const docs=LA.data.docs.filter(d=>d.category_id===c.id&&d.is_latest).sort((a,b)=>String(a.title).localeCompare(String(b.title),'ko',{numeric:true}));
   const orph=(LA.orphans||[]).filter(d=>d.category_id===c.id);
   const n=docs.length+orph.length+kids.length;
@@ -6632,11 +6632,15 @@ function laCatHtml(c){
   }
   return h+'</div>';
 }
-function laToggle(id){if(LA.closed.has(id))LA.closed.delete(id);else LA.closed.add(id);laDraw();}
+function laToggle(id){if(LA.open.has(id))LA.open.delete(id);else LA.open.add(id);laDraw();}
+/* 분류를 펼쳐서 보여주기: 그 분류와 위 단계를 모두 펼친다 (새로 만들거나 올리거나 옮긴 것이 바로 보이게) */
+function laReveal(id){for(let c=id?laCat(id):null,n=0;c&&n<5;c=c.parent_id?laCat(c.parent_id):null,n++)LA.open.add(c.id);}
+function laExpandAll(){LA.data.categories.forEach(c=>LA.open.add(c.id));laDraw();}
+function laCollapseAll(){LA.open.clear();laDraw();}
 function laToggleVers(id){if(LA.vers.has(id))LA.vers.delete(id);else LA.vers.add(id);laDraw();}
 async function laCatAdd(parentId){
   const name=await laAskText(parentId?'하위 분류 추가':'대그룹 추가','분류 이름','');
-  if(name)await laAct('category.create',{name:name,parentId:parentId},'분류를 만들었습니다.');
+  if(name){if(parentId)laReveal(parentId);await laAct('category.create',{name:name,parentId:parentId},'분류를 만들었습니다.');}
 }
 async function laCatRename(id){
   const c=laCat(id);const name=await laAskText('분류 이름 수정','분류 이름',c.name);
@@ -6662,7 +6666,7 @@ async function laDocRename(id){
 }
 async function laDocMove(id){
   const d=laDoc(id);const to=await laAskSelect('자료 이동',laCatOptions(),d.category_id);
-  if(to&&to!==d.category_id)await laAct('doc.update',{id:id,categoryId:to},'자료를 옮겼습니다.');
+  if(to&&to!==d.category_id){laReveal(to);await laAct('doc.update',{id:id,categoryId:to},'자료를 옮겼습니다.');}
 }
 async function laDocDel(id){
   const d=laDoc(id);
@@ -6722,6 +6726,7 @@ async function laUploadStart(){
     else{body.categoryId=document.getElementById('lau-cat').value;vis=(document.querySelector('input[name="lau-vis"]:checked')||{}).value||'inherit';body.visibility=vis;}
     const r=await libApi('library-admin',body);
     bar.style.width='100%';closeModal('modal-la-upload');
+    laReveal(rep?rep.category_id:body.categoryId);                  // 올린 자료가 보이도록 그 분류를 펼친다
     showToast(rep?'새 버전을 올렸습니다.':'자료를 올렸습니다.','success');
     await laReload();
     if(!rep&&vis==='restricted')laAccess('doc',r.doc.id);

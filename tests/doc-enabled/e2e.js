@@ -37,7 +37,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
     page.gem = { req: null, reply: '' };
     await page.route('**/*', r => { const u = r.request().url();
       if (authStub.match(u)) return authStub.handle(r, FIXTURE, AUTH_STATE); if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
-      if (u.includes('generativelanguage.googleapis.com')) { page.gem.req = JSON.parse(r.request().postData()); return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: page.gem.reply }] } }] }) }); }
+      if (/\/api\/ai(\?|$)/.test(u)) { page.gem.req = JSON.parse(r.request().postData()).request; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: page.gem.reply }] } }] }) }); }
       if (u.startsWith(BASE) || u.startsWith('data:') || u.startsWith('blob:')) return r.continue(); return r.abort(); });
     page.errs = errs; return page;
   };

@@ -49,7 +49,7 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(x, y);
 }
 
-async function readBody(req) {
+async function readBody(req, maxBytes = 1024 * 1024) {
   if (req.body !== undefined && req.body !== null) {
     if (typeof req.body === 'string') { try { return JSON.parse(req.body || '{}'); } catch (e) { throw new HttpError(400, '요청 형식이 올바르지 않습니다.'); } }
     if (Buffer.isBuffer(req.body)) { try { return JSON.parse(req.body.toString('utf8') || '{}'); } catch (e) { throw new HttpError(400, '요청 형식이 올바르지 않습니다.'); } }
@@ -59,7 +59,7 @@ async function readBody(req) {
   let size = 0;
   for await (const c of req) {
     size += c.length;
-    if (size > 1024 * 1024) throw new HttpError(413, '요청이 너무 큽니다.');
+    if (size > maxBytes) throw new HttpError(413, '요청이 너무 큽니다.');
     chunks.push(c);
   }
   if (!chunks.length) return {};
@@ -95,7 +95,7 @@ function handler(run, opts = {}) {
       const { makeR2 } = require('./r2');
       const { makeStorage } = require('./storage');
       const db = makeDb();
-      const body = await readBody(req);
+      const body = await readBody(req, opts.maxBody);
       let user = null;
       if (auth !== 'none') {
         user = await authenticate(req, db);

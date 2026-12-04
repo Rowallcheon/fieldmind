@@ -94,7 +94,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   await page.route('**/*', async r => {
     const u = r.request().url();
     if (authStub.match(u)) return authStub.handle(r, FIXTURE, AUTH_STATE); if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
-    if (u.includes('generativelanguage.googleapis.com')) { geminiReq = JSON.parse(r.request().postData()); return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: geminiReply }] } }] }) }); }
+    if (/\/api\/ai(\?|$)/.test(u)) { geminiReq = JSON.parse(r.request().postData()).request; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: geminiReply }] } }] }) }); }
     if (HAVE_LIBS && u.includes('/xlsx/0.18.5/xlsx.full.min.js')) return r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, 'vendor', 'xlsx.full.min.js')) });
     if (HAVE_LIBS && u.includes('/jszip/3.10.1/jszip.min.js')) return r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(path.join(__dirname, 'vendor', 'jszip.min.js')) });
     if (u.startsWith(BASE) || u.startsWith('data:') || u.startsWith('blob:')) return r.continue();

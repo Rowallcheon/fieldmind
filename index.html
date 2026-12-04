@@ -1620,7 +1620,36 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
 /* ════════ CONFIG ════════ */
 const _SB_URL = 'https://lixiqdhymlefrynleglw.supabase.co';
 const _SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxpeGlxZGh5bWxlZnJ5bmxlZ2x3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgwMTUwMjEsImV4cCI6MjA5MzU5MTAyMX0.fktKL_X0oyKLfcMVBWBuZy6oDjAqYoVjIaIOtwdtDfg';
-const sb = supabase.createClient(_SB_URL, _SB_KEY);
+/* 보안: 브라우저는 DB 표에 직접 접근하지 못한다. supabase-js 가 만든 요청을 /api/db 로 보내면,
+   서버가 로그인 토큰으로 권한을 확인한 뒤 대신 처리한다 (규칙: api/_lib/dbproxy.js). 응답이 크면 서버가 나눠 보내고 여기서 이어 받는다. */
+async function _sbFetch(input, init){
+  const url = typeof input === 'string' ? input : (input && input.url) || String(input);
+  if(url.indexOf(_SB_URL + '/rest/v1/') !== 0) return fetch(input, init);   // 파일 저장소(서명된 주소) 등은 그대로
+  init = init || {};
+  const u = new URL(url), h = new Headers(init.headers || {}), method = (init.method || 'GET').toUpperCase();
+  const body = init.body == null ? null : String(init.body);
+  const send = function(qs){
+    return fetch('/api/db', {method: 'POST', headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (libToken || '')},
+      body: JSON.stringify({method: method, path: u.pathname, query: qs, prefer: h.get('Prefer') || '', accept: h.get('Accept') || '', body: body}), signal: init.signal});
+  };
+  const res = await send(u.search.slice(1));
+  let next = res.headers.get('x-next-offset');
+  if(!next || method !== 'GET' || !res.ok) return res;
+  const all = await res.json(), want = Number(u.searchParams.get('limit') || 1000);
+  while(next && all.length < want){
+    const p = new URLSearchParams(u.search); p.set('offset', next); p.set('limit', String(want - all.length));
+    const r = await send(p.toString());
+    if(!r.ok) return r;
+    const rows = await r.json(); for(let i = 0; i < rows.length; i++) all.push(rows[i]);
+    next = rows.length ? r.headers.get('x-next-offset') : null;
+  }
+  return new Response(JSON.stringify(all), {status: 200, headers: {'Content-Type': 'application/json'}});
+}
+const sb = supabase.createClient(_SB_URL, _SB_KEY, {global: {fetch: _sbFetch}, auth: {persistSession: false, autoRefreshToken: false}});
+/* Gemini 호출도 서버(/api/ai)를 거친다 — API 키는 서버에만 있다 */
+function geminiFetch(model, request){
+  return fetch('/api/ai', {method: 'POST', headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (libToken || '')}, body: JSON.stringify({model: model, request: request})});
+}
 
 /* 작업 중 표시 (진행 중인 작업이 하나라도 있으면 막대+알림 표시, 0.25초 넘게 걸릴 때만 알림 글씨 표시) */
 let _busyN = 0, _busyT = null, _busyHideT = null, _busyShownAt = 0;
@@ -1851,7 +1880,6 @@ async function dbUps(table, row, col) {
 
 let GEMINI_API_KEY = '';
 let GEMINI_MODEL  = 'gemini-2.5-flash-lite';
-const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const HISTORY_TTL  = 7 * 24 * 60 * 60 * 1000;
 
 /* ════════ DATA (Supabase 연동) ════════ */
@@ -2481,9 +2509,10 @@ async function _doLogin(){
     loginShake();return;
   }
   let u=lr.user;
+  libToken=lr.token;                                         // 자료를 불러오기 전에 토큰부터 (DB 요청도 이 토큰으로 서버가 확인한다)
   showLoadingOverlay(true);
   try{ u=await loadSessionData(u); }                        // 관리자는 전체, 일반 사용자는 내 것만 불러온다
-  catch(e){ console.error('자료 불러오기 실패:',e); await showLoadingOverlay(false); err.style.display='block';err.textContent='자료를 불러오지 못했습니다. 접속이 몰렸을 수 있어요. 잠시 후 다시 시도해 주세요.';loginShake();return; }
+  catch(e){ console.error('자료 불러오기 실패:',e); libToken=null; await showLoadingOverlay(false); err.style.display='block';err.textContent='자료를 불러오지 못했습니다. 접속이 몰렸을 수 있어요. 잠시 후 다시 시도해 주세요.';loginShake();return; }
   currentUser=u;
   libToken=lr.token; libLoginMsg=''; libLoginP=Promise.resolve();   // 같은 토큰으로 자료실도 쓴다 (마지막 로그인 시각은 서버가 기록)
   // 로그인 시 20건 초과 대화이력 자동 삭제
@@ -2931,11 +2960,8 @@ async function directRoute(text){
 ${index}`;
   const msgs = chatHistory.filter(h => h.role === 'user' || h.role === 'assistant').slice(-6);
   const contents = msgs.map(m => ({role: m.role === 'assistant' ? 'model' : 'user', parts: [{text: m.content}]}));
-  const res = await fetch(GEMINI_API_BASE + GEMINI_MODEL + ':generateContent?key=' + GEMINI_API_KEY, {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({system_instruction: {parts: [{text: sys}]}, contents: contents.length ? contents : [{role: 'user', parts: [{text}]}],
-      generationConfig: {temperature: 0, maxOutputTokens: 512, responseMimeType: 'application/json'}})
-  });
+  const res = await geminiFetch(GEMINI_MODEL, {system_instruction: {parts: [{text: sys}]}, contents: contents.length ? contents : [{role: 'user', parts: [{text}]}],
+      generationConfig: {temperature: 0, maxOutputTokens: 512, responseMimeType: 'application/json'}});
   if(!res.ok){ const e = await res.json().catch(() => ({})); throw new Error(e?.error?.message || '오류 ' + res.status); }
   const data = await res.json();
   let j = null;
@@ -3147,21 +3173,16 @@ ${scope.ctxTitle}
 ${docCtx}`;
   try{
     const msgs=chatHistory.filter(h=>h.role==='user'||h.role==='assistant').slice(-10).map(h=>({role:h.role,content:h.content}));
-    const geminiUrl=GEMINI_API_BASE+GEMINI_MODEL+':generateContent?key='+GEMINI_API_KEY;
     // Gemini 메시지 포맷으로 변환 (system → user 첫 메시지로 통합)
     const geminiContents=msgs.map(m=>({
       role: m.role==='assistant'?'model':'user',
       parts:[{text:m.content}]
     }));
-    const res=await fetch(geminiUrl,{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({
+    const res=await geminiFetch(GEMINI_MODEL,{
         system_instruction:{parts:[{text:systemPrompt}]},
         contents: geminiContents.length>0 ? geminiContents : [{role:'user',parts:[{text:'안녕하세요'}]}],
         generationConfig:{temperature:0.4,maxOutputTokens:4096}
-      })
-    });
+      });
     if(!res.ok){const e=await res.json().catch(()=>({}));throw new Error(e?.error?.message||'오류 '+res.status);}
     const data=await res.json();
     const rawReply=data.candidates?.[0]?.content?.parts?.[0]?.text||'답변을 불러올 수 없습니다.';

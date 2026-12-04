@@ -20,3 +20,4 @@
 - 운영 DB(Supabase)를 바꾸는 작업(스키마 변경 등)은 하기 전에 사용자에게 먼저 확인한다.
 - 로그인·비밀번호·회원 관리는 서버 함수(`api/auth-*.js`, `api/user-admin.js`)가 처리하고 비밀번호는 DB에서 암호화한다(설계: `docs/보안강화_설계.md`). 변경 후 `node --test tests/` 와 `node tests/doc-enabled/e2e.js`, `tests/user-bulk/e2e.js`, `tests/light-load/e2e.js` 를 실행한다. 화면은 회원 표의 비밀번호 열을 읽거나 쓰지 않는다(`USER_COLS`).
 - 접속이 몰려도 버티도록 앱은 로그인한 사람의 자료만 불러오고 문서 본문은 필요할 때만 받는다(`loadUserData`, `ensureDocContent`). 변경 후 `node tests/light-load/e2e.js` 실행.
+- 화면의 모든 DB 읽기·쓰기는 `/api/db`(규칙 `api/_lib/dbproxy.js`)를, Gemini 호출은 `/api/ai`를 거친다. 브라우저(anon)는 표에 직접 접근할 수 없다(설계: `docs/보안강화_설계.md` 2·3단계). 새 표를 화면에서 쓰려면 `TABLES`에 권한을 먼저 정한다. 변경 후 `node --test tests/dbproxy.test.js` 와 `node tests/secure-db/e2e.js` 실행.

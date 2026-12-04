@@ -51,7 +51,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
     page.gem = { reqs: [], mode: 'answer' };
     await page.route('**/*', r => { const u = r.request().url();
       if (authStub.match(u)) return authStub.handle(r, FIXTURE, AUTH_STATE); if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
-      if (u.includes('generativelanguage.googleapis.com')) { const body = JSON.parse(r.request().postData()); page.gem.reqs.push(body);
+      if (/\/api\/ai(\?|$)/.test(u)) { const body = JSON.parse(r.request().postData()).request; page.gem.reqs.push(body);
         const route = body.generationConfig && body.generationConfig.responseMimeType === 'application/json';
         const text = route ? JSON.stringify({ action: 'select', docs: [2], compare: false }) : '답변입니다.\n[[참조: 1]]';
         return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }) }); }

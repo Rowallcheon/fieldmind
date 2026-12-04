@@ -41,8 +41,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
     page.three = !!(o && o.three); page.reqs = []; page.route_reply = () => '{"action":"unknown"}'; page.answer = '답변입니다. [[참조: 1]]';
     await page.route('**/*', r => { const u = r.request().url();
       if (authStub.match(u)) return authStub.handle(r, FIXTURE, AUTH_STATE); if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB });
-      if (u.includes('generativelanguage.googleapis.com')) {
-        const req = JSON.parse(r.request().postData()); const sys = req.system_instruction.parts[0].text; const isRoute = sys.includes('문서 검색 도우미');
+      if (/\/api\/ai(\?|$)/.test(u)) {
+        const req = JSON.parse(r.request().postData()).request; const sys = req.system_instruction.parts[0].text; const isRoute = sys.includes('문서 검색 도우미');
         page.reqs.push({ isRoute, sys, req });
         return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: isRoute ? page.route_reply(sys) : page.answer }] } }] }) }); }
       if (page.three && u.includes('three.js/r128/three.min.js')) return r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(THREE_LOCAL) });

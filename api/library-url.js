@@ -8,7 +8,13 @@ const { loadAccess } = require('./library-tree');
 const URL_TTL_SEC = 60;            // PDF·이미지: 받자마자 메모리로 읽으므로 짧게
 const VIDEO_URL_TTL_SEC = 1800;    // 영상: 재생·되감기 동안 계속 쓰이므로 30분 (만료되면 화면이 새 주소를 받아 이어서 재생)
 
-async function run({ body, user, db, r2 }) {
+async function run(ctx) {
+  const course = await require('./_lib/course-learn').handle(ctx);   // 나의 강의실 (action 'course.*', 화면은 /api/course 주소를 쓴다)
+  if (course !== undefined) return course;
+  return runDoc(ctx);
+}
+
+async function runDoc({ body, user, db, r2 }) {
   const docId = typeof body.docId === 'string' ? body.docId : '';
   if (!/^[0-9a-f-]{36}$/i.test(docId)) throw new HttpError(404, '자료를 찾을 수 없습니다.');
 

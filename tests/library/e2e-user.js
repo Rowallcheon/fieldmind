@@ -20,10 +20,10 @@ const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  
 
   console.log('[일반 사용자 u1: 모바일 화면]');
   const { ctx, page, errs } = await C.newPage(browser);
-  await step('챗봇 로그인 후 하단 메뉴에 자료실이 있고 5칸이 한 줄에 들어간다', async () => {
+  await step('챗봇 로그인 후 하단 메뉴에 자료실이 있고 6칸이 한 줄에 들어간다', async () => {
     await C.chatLogin(page, 'u1', 'pw1');
     const r = await page.evaluate(() => { const b = [...document.querySelectorAll('#screen-chat .bnav button')]; return { n: b.length, labels: b.map(x => x.textContent.trim()), right: Math.max(...b.map(x => x.getBoundingClientRect().right)), w: innerWidth }; });
-    assert.deepEqual(r.labels, ['챗봇', '대화이력', '공지', '자료실', '마이페이지']);
+    assert.deepEqual(r.labels, ['챗봇', '대화이력', '공지', '자료실', '강의실', '마이페이지']);
     assert.ok(r.right <= r.w + 1);
   });
   await step('자료실 진입: 로그인 때 받은 토큰으로 대그룹 카드만 보인다(권한 없는 분류 숨김)', async () => {

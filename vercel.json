@@ -15,6 +15,10 @@
     {
       "source": "/api/auth-session",
       "destination": "/api/auth-password"
+    },
+    {
+      "source": "/api/course",
+      "destination": "/api/library-url"
     }
   ]
 }

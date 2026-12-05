@@ -67,12 +67,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST') {
       const rows = JSON.parse(bodyText); const cols = [...new Set(rows.flatMap(r => Object.keys(r)))];
-      const vals = []; const tuples = rows.map(r => '(' + cols.map(c => { vals.push(r[c] === undefined ? null : r[c]); return '$' + vals.length; }).join(',') + ')');
+      const vals = []; const tuples = rows.map(r => '(' + cols.map(c => { vals.push(r[c] === undefined ? null : (typeof r[c] === 'object' && r[c] !== null ? JSON.stringify(r[c]) : r[c])); return '$' + vals.length; }).join(',') + ')');
       result = await pool.query('insert into ' + table + ' (' + cols.map(ident).join(',') + ') values ' + tuples.join(',') + ' returning *', vals);
       return send(201, result.rows);
     }
     if (req.method === 'PATCH') {
-      const patch = JSON.parse(bodyText); const sets = Object.keys(patch).map(k => { params.push(patch[k]); return ident(k) + ' = $' + params.length; });
+      const patch = JSON.parse(bodyText); const sets = Object.keys(patch).map(k => { params.push(typeof patch[k] === 'object' && patch[k] !== null ? JSON.stringify(patch[k]) : patch[k]); return ident(k) + ' = $' + params.length; });
       const where = buildWhere(u.searchParams, params);
       result = await pool.query('update ' + table + ' set ' + sets.join(',') + where + ' returning *', params);
       return send(200, result.rows);

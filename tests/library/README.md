@@ -12,6 +12,7 @@
 | `api-server.js` | `/api/*`를 실제 핸들러에 연결하고 `index.html`을 제공 |
 | `api-test.js` | 서버 함수 통합 테스트 (로그인/권한/업로드/버전/삭제/사용량 등) |
 | `e2e-user.js`, `e2e-admin.js` | Playwright 브라우저 테스트 (모바일 사용자 화면, 관리자 화면) |
+| `course-test.js`, `e2e-course.js`, `e2e-exam.js` | 교육과정(나의 강의실): 서버 통합 시험(시험·수료증 포함), 관리자·수강자 브라우저 시험(학습·영상은 ffmpeg 샘플), 시험·수료증 브라우저 시험 |
 
 단위 테스트(권한 판정, R2 서명)는 의존성 없이 저장소 루트에서 `node --test tests/library-core.test.js`.
 

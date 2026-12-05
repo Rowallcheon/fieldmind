@@ -6,7 +6,9 @@ function create(port) {
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     if (u.pathname.startsWith('/api/')) {
-      const name = u.pathname.slice(5);
+      const vj = require(path.join(ROOT, 'vercel.json'));   // vercel.json 의 rewrite(/api/ai, /api/course …)를 그대로 따른다
+      const rw = (vj.rewrites || []).find(r => r.source === u.pathname);
+      const name = (rw ? rw.destination : u.pathname).slice(5);
       if (!/^[a-z-]+$/.test(name) || !fs.existsSync(path.join(ROOT, 'api', name + '.js'))) { res.writeHead(404); return res.end('{}'); }
       handlers[name] = handlers[name] || require(path.join(ROOT, 'api', name + '.js'));
       const chunks = []; for await (const c of req) chunks.push(c);

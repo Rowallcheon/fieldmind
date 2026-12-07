@@ -5,9 +5,10 @@ const { execFileSync } = require('child_process');
 const C = require('./e2e-common');
 let pass = 0; const fails = [];
 const step = async (name, fn) => { try { await fn(); pass++; console.log('  ok  ' + name); } catch (e) { fails.push(name); console.log('  FAIL ' + name + '\n       ' + String(e.message || e).split('\n').slice(0, 5).join('\n       ')); } };
-const VID = C.OUT + '/course12.webm';
+const VID = C.OUT + '/course12.webm', AUDIO = C.OUT + '/audio-only.webm';
 (async () => {
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=12:size=320x240:rate=15', '-c:v', 'libvpx', '-b:v', '100k', VID]);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:a', 'libopus', AUDIO]);   // 화면 없이 소리만 있는 영상
   await C.start();
   const browser = await C.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium', args: ['--autoplay-policy=no-user-gesture-required'] });
 
@@ -48,6 +49,19 @@ const VID = C.OUT + '/course12.webm';
     await ap.fill('#lat-input', '1강 개인정보 개요'); await ap.click('#modal-la-text .btn-primary');
     await ap.waitForFunction(() => document.querySelector('#ca-tabbody').textContent.includes('1강 개인정보 개요'));
   });
+  await step('H.265(HEVC) 영상은 올릴 때 막히고 안내가 나온다 (소리만 나오는 영상 방지)', async () => {
+    const fake = Buffer.concat([Buffer.from('\0\0\0\x18ftypisom\0\0\2\0isomiso2'), Buffer.from('\0\0\1\0moov\0\0\0\x90stsd\0\0\0\0\0\0\0\1\0\0\0\x80hvc1\0\0\0\0\0\0\0\1'), Buffer.alloc(2048)]);
+    await ap.setInputFiles('#ca-file', { name: 'hevc.mp4', mimeType: 'video/mp4', buffer: fake }); await ap.click('#ca-upbtn');
+    await ap.waitForFunction(() => document.querySelector('#toast') && document.querySelector('#toast').textContent.includes('H.265'), null, { timeout: 8000 });
+    assert.equal((await ap.$$('#ca-tabbody .la-doc')).length, 2, '목록에 추가되지 않는다');
+    assert.ok((await ap.textContent('#ca-tabbody')).includes('H.264(MP4)'), '업로드 안내 문구');
+  });
+  await step('화면 없이 소리만 있는 영상도 올릴 때 막힌다', async () => {
+    await ap.waitForTimeout(3500);   // 이전 알림이 사라질 때까지
+    await ap.setInputFiles('#ca-file', [AUDIO]); await ap.click('#ca-upbtn');
+    await ap.waitForFunction(() => document.querySelector('#toast') && /화면\(영상\)이 없거나/.test(document.querySelector('#toast').textContent), null, { timeout: 10000 });
+    assert.equal((await ap.$$('#ca-tabbody .la-doc')).length, 2);
+  });
   await step('공개 전에는 배정 탭에 경고가 보이고, 공개하면 상태가 바뀐다', async () => {
     await ap.click('#ca-tabs button:has-text("배정")');
     assert.ok((await ap.textContent('#ca-tabbody')).includes('아직 공개 전'));
@@ -57,9 +71,15 @@ const VID = C.OUT + '/course12.webm';
   });
   await step('배정: 그룹(설치법인)과 개인 검색으로 선택 → 이수 현황으로 이동', async () => {
     await ap.click('#ca-tabs button:has-text("배정")');
+    await ap.waitForSelector('.ca-urow.head');
+    const head = await ap.$$eval('.ca-urow.head span', e => e.map(x => x.textContent)); assert.deepEqual(head, ['', '이름', '아이디', '소속'], '개인 목록은 이름·아이디·소속 열이 있는 목록이다');
+    const urows = await ap.$$eval('.ca-urow:not(.head)', r => r.map(x => x.textContent));
+    assert.ok(urows.length >= 3 && urows.some(x => x.includes('김현장') && x.includes('u1') && x.includes('설치')), urows.join('|'));
     await ap.check('.ca-pick label:has-text("설치법인") input');
     await ap.fill('#ca-uq', '이현장');
+    assert.equal((await ap.$$('.ca-urow:not(.head)')).length, 1, '검색하면 목록이 좁혀진다');
     await ap.check('#ca-ulist label:has-text("이현장") input');
+    assert.ok((await ap.textContent('#ca-ucount')).includes('선택 1명'));
     await ap.click('#ca-tabbody button:has-text("배정하기")');
     await ap.waitForSelector('.ca-tbl');
     const rows = await ap.$$eval('.ca-tbl tbody tr', r => r.map(x => x.textContent));
@@ -67,6 +87,13 @@ const VID = C.OUT + '/course12.webm';
     assert.ok(rows.some(x => x.includes('김현장') && x.includes('수강 전')) && rows.some(x => x.includes('이현장')));
     await ap.screenshot({ path: C.OUT + '/e2e_course_admin_report.png' });
   });
+
+  const AT = (await C.api('library-login', { id: 'admin', pw: 'adminpw' })).json.token;
+  const audioBytes = C.fs.readFileSync(AUDIO);
+  const au = await C.api('library-upload-url', { fileName: 'audio-only.webm', size: audioBytes.length, area: 'course' }, AT);
+  await fetch(au.json.uploadUrl, { method: 'PUT', body: audioBytes, headers: { 'Content-Type': au.json.contentType } });
+  const courseId = (await C.shim.pool.query("select id from courses limit 1")).rows[0].id;
+  await C.api('library-admin', { action: 'item.add', courseId, title: '소리만 있는 영상', r2Key: au.json.r2Key, durationSec: 3, required: false }, AT);   // 선택 항목: 수료 조건에는 영향이 없다
 
   console.log('\n[수강자 u1: 모바일 나의 강의실]');
   const { ctx, page, errs } = await C.newPage(browser);
@@ -83,8 +110,19 @@ const VID = C.OUT + '/course12.webm';
     await page.waitForSelector('.crs-item');
     const t = await page.textContent('#crs-body');
     assert.ok(t.includes('1강 개인정보 개요') && t.includes('영상 12초') && t.includes('실제로 재생한 시간'));
-    assert.equal((await page.$$('.crs-item')).length, 2);
+    assert.equal((await page.$$('.crs-item')).length, 3);
     await page.screenshot({ path: C.OUT + '/e2e_course_detail.png' });
+  });
+  await step('화면이 안 나오는 영상은 안내가 나오고 시청 시간으로 세지 않는다', async () => {
+    await page.click('.crs-item:has-text("소리만 있는 영상")');
+    await page.waitForFunction(() => { const m = document.getElementById('lv-msg'); return m && m.style.display !== 'none' && m.textContent.includes('화면을 재생할 수 없습니다'); }, null, { timeout: 10000 });
+    const v = await page.evaluate(() => { const e = document.getElementById('lv-vplayer'); e.muted = true; e.play().catch(() => {}); return new Promise(r => setTimeout(() => r({ paused: e.paused }), 800)); });
+    assert.equal(v.paused, true, '재생이 시작되어도 바로 멈춘다');
+    await page.screenshot({ path: C.OUT + '/e2e_course_nopicture.png' });
+    await page.click('#lib-viewer button[aria-label="닫기"]');
+    await page.waitForSelector('.crs-item');
+    const n = (await C.shim.pool.query("select coalesce(sum(watched_sec),0)::float w from course_progress p join course_items i on i.id=p.item_id where i.title='소리만 있는 영상'")).rows[0];
+    assert.equal(n.w, 0, '시청 시간이 쌓이지 않는다');
   });
   await step('영상 열기: 다운로드/배속 메뉴 없이 재생되고, 배속·앞으로 건너뛰기는 되돌려진다', async () => {
     await page.click('.crs-item:has-text("1강")');

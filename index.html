@@ -3148,7 +3148,9 @@ async function sendMsg(){
       if(r.kind==='ask'){                                   // 모호함 → 되묻기 (대화 기록에 남겨 다음 답을 이어서 해석)
         removeTyping(tid);
         appendMsg('bot',r.text,null);
-        if(r.options.length) directChips(r.options.map(o=>({label:o})), it=>{ document.getElementById('chat-inp').value=it.label; sendMsg(); }, {head:'선택지', other:true});
+        let askOpts=r.options, askHead='선택지';
+        if(!askOpts.length){ askOpts=chatTitleChoices(text,directEntries().map(e=>e.d)); askHead='관련 문서를 골라 주세요'; }   // AI가 선택지를 안 줬으면 실제 문서 제목으로
+        if(askOpts.length) directChips(askOpts.map(o=>({label:o})), it=>{ document.getElementById('chat-inp').value=it.label; sendMsg(); }, {head:askHead, other:true});
         chatHistory.push({role:'assistant',content:r.text,time:Date.now()});
         if(ttsEnabled) speakText(r.text);
         else if(handsfreeMode) setTimeout(()=>startListeningHF(),1000);
@@ -3200,11 +3202,15 @@ function chatKeepDocChoices(choices,docs){
 }
 // 되묻는 말투인지 (선택지 없이 "어떤 …인가요?" 하고 되물을 때)
 function chatAskCue(reply){
-  return /(알려\s*주시면|골라|선택|어떤[^.\n]{0,30}(인가요|신가요|까요|세요)|어느[^.\n]{0,30}(인가요|신가요|까요|세요)|구체적으로|말씀해\s*주)/.test(reply||'');
+  const r=String(reply||'');
+  if(/(알려\s*주시면|골라|선택|구체적으로|말씀해\s*주)/.test(r)) return true;
+  // "어떤 렌탈 수수료에 대해 문의하시나요?" 처럼 짧게 되묻는 말 (어떤·어느·무슨·무엇 … 나요/가요/까요/세요/죠)
+  return r.length<=200&&/(어떤|어느|무슨|무엇)[^.\n]{0,60}(나요|가요|까요|세요|죠|니까)\s*[?？]?/.test(r);
 }
 // 되묻는데 AI가 선택지를 안 줬을 때: 방금 한 질문과 맞는 "실제 문서 제목"을 선택지로 보여 준다 (문서에 있는 것만이라 지어낸 항목이 없다)
+const CHAT_FILLER=/^(알려|알려줘|알려주세요|알려줄래|알려주라|가르쳐|가르쳐줘|방법|어떻게|무엇|뭐야|뭔가요|뭐예요|뭐지|있어|있나요|해줘|해주세요|주세요|보여줘|찾아줘|좀|대해|대한|관련|문의|궁금|설명|설명해줘|내용|정보|확인|하는|하는법|알고싶어|알고싶어요)$/;   // "수수료 알려줘" 의 "알려줘" 같은 부탁·군말은 문서를 찾는 단어가 아니다
 function chatTitleChoices(text,docs){
-  const toks=[...new Set(String(text||'').split(/\s+/).map(w=>w.replace(/(에서|으로|은|는|이|가|을|를|의|에|로|와|과|도|만)$/,'')).map(chatNz).filter(w=>w.length>=2))];
+  const toks=[...new Set(String(text||'').split(/\s+/).map(w=>w.replace(/[?？!.,~]+/g,'').replace(/(에서|으로|은|는|이|가|을|를|의|에|로|와|과|도|만)$/,'')).map(chatNz).filter(w=>w.length>=2&&!CHAT_FILLER.test(w)))];
   if(!toks.length) return [];
   // 점수: 제목에 단어가 있으면 3점, 본문에만 있으면 1점. 제목에 걸린 문서가 있으면 높은 것부터, 없으면 본문에 단어가 모두 있는 문서만
   const scored=docs.map(d=>{ const v=chatDocNz(d); let sc=0,all=true; toks.forEach(t=>{ if(v.t.includes(t)) sc+=3; else if(v.c.includes(t)) sc+=1; else all=false; }); return {d,sc,all}; }).filter(x=>x.sc>0);
@@ -3213,6 +3219,12 @@ function chatTitleChoices(text,docs){
   const pick=(top>=3?scored.filter(x=>x.sc>=Math.max(3,Math.floor(top/3))):scored.filter(x=>x.all)).map(x=>x.d);
   const seen=new Set(), out=[];
   for(const d of pick){ const t=String(d.title||'').trim().slice(0,40); if(t&&!seen.has(t)){ seen.add(t); out.push(t); } if(out.length>=8) break; }
+  if(out.length>=6) return out;
+  // 제목에 단어가 걸린 문서가 모자랄 때(예: "수수료" 한 단어): 본문에 그 단어가 많이 나오는 문서 순으로 채워 보여 준다 (단어가 여럿이면 모두 들어 있는 문서만)
+  const cnt=(str,t)=>{ let n=0,i=str.indexOf(t); while(i>=0&&n<50){ n++; i=str.indexOf(t,i+t.length); } return n; };
+  const rank=docs.map(d=>{ const v=chatDocNz(d); let all=true,sc=0; toks.forEach(t=>{ const c=cnt(v.c,t)+(v.t.includes(t)?5:0); if(!c) all=false; sc+=c; }); return {d,all,sc}; })
+    .filter(x=>x.sc>0&&(toks.length<2||x.all)).sort((a,b)=>b.sc-a.sc);
+  for(const x of rank){ const t=String(x.d.title||'').trim().slice(0,40); if(t&&!seen.has(t)){ seen.add(t); out.push(t); } if(out.length>=6) break; }
   return out.length>=2?out:[];
 }
 // AI가 [[선택지]] 대신 "**렌탈 수수료 관련:**" 같은 글머리 목록으로 되물었을 때, 그 항목들로 선택 버튼을 만든다

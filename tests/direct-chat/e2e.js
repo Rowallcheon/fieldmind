@@ -212,6 +212,45 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   await ask(s, '퇴직 처리 어떻게 해?');
   ok(s.reqs.filter(x => x.isRoute).length === 0 && s.reqs.length === 1 && s.reqs[0].sys.includes('AAA') && !s.reqs[0].sys.includes('XXX'), '문서가 적으면 선택 단계 없이 허용된 문서 전부로 바로 답하고, 허용되지 않은 제품군 문서는 쓰지 않는다');
 
+  console.log('[되묻는데 AI가 선택지를 안 줬을 때: 실제 문서 제목을 선택지로]');
+  {
+    const INJECT = () => { const m = products.find(p => p.id === 'p1').models[0];
+      [['수수료 계좌 변경 안내', '매월 수수료 계좌를 변경합니다. 수수료 지급일과 수수료 확인 방법'], ['보증금 조회 방법', '수수료를 공제한 뒤 보증금을 조회합니다. 수수료 확인'], ['위촉 절차', '수수료 담당자가 수수료를 확인한 뒤 위촉합니다.'], ['유니폼 신청', '유니폼은 연 1회 신청합니다.']]
+        .forEach((x, i) => m.docs.push({ id: 'fee' + i, title: x[0], cat: '기타', content: x[1], enabled: true, ts: '', date: '' })); };
+    const chipLabels = page => page.$$eval('.msg.bot:last-child .dc-opt:not(.dc-other) b', l => l.map(b => b.textContent.trim()));
+    // 1) 되묻는 말투 인식 ("…문의하시나요?")
+    const cue = await s.evaluate(() => [chatAskCue('어떤 렌탈 수수료에 대해 문의하시나요?'), chatAskCue('어떤 종류의 수수료에 대해 문의하시나요?'), chatAskCue('렌탈 수수료는 매월 10일까지 확정되며 지국별로 지급됩니다. 자세한 내용은 규정집을 참고하세요.'), chatAskCue('필터 교체 방법은 다음과 같습니다.\n1. 전원을 끕니다.')]);
+    ok(cue.join() === 'true,true,false,false', '"어떤 …에 대해 문의하시나요?" 는 되묻기로 인식되고, 일반 답변은 되묻기로 보지 않는다 (' + cue.join() + ')');
+    // 2) 답변 단계: AI가 선택지 줄 없이 되물음 → 문서 제목 선택지
+    const q = await mkPage(); await login(q, 'u3'); await q.evaluate(INJECT);
+    q.answer = '어떤 수수료에 대해 문의하시나요?';
+    await ask(q, '수수료'); await q.waitForSelector('.msg.bot:last-child .dc-card', { timeout: 4000 });
+    let labs = await chipLabels(q);
+    ok(labs.length >= 2 && labs.every(t => ['수수료 계좌 변경 안내', '보증금 조회 방법', '위촉 절차'].includes(t)) && !labs.includes('유니폼 신청'), 'AI가 선택지를 안 줘도 되묻는 말 아래에 관련 문서 제목이 선택지로 나온다 (' + labs.join(' / ') + ')');
+    ok(/관련 문서를 골라 주세요/.test(await q.textContent('.msg.bot:last-child .dc-head')) && await q.locator('.msg.bot:last-child .dc-other').count() === 1, '머리글과 "기타 (직접 입력)"도 함께 나온다');
+    // 3) AI가 문서에 없는 선택지를 지어냈을 때도 (걸러진 뒤) 실제 문서 제목으로
+    q.answer = '어떤 수수료에 대해 문의하시나요?\n[[선택지: 가짜항목A | 가짜항목B]]';
+    await ask(q, '수수료 알려줘'); await q.waitForSelector('.msg.bot:last-child .dc-card', { timeout: 4000 });
+    labs = await chipLabels(q);
+    ok(labs.length >= 2 && !labs.some(t => /가짜/.test(t)), '문서에 없는 지어낸 선택지는 버리고 실제 문서 제목을 보여 준다 (' + labs.join(' / ') + ')');
+    // 4) 선택지를 누르면 그 이름이 다음 질문으로 전송된다
+    q.answer = '계좌 변경 답변입니다. [[참조: 1]]';
+    await q.click('.msg.bot:last-child .dc-opt:has-text("수수료 계좌 변경 안내")'); await q.waitForTimeout(700);
+    ok(/수수료 계좌 변경 안내/.test(await q.locator('.msg.user').last().textContent()) && /계좌 변경 답변입니다/.test(await q.textContent('#chat-body')), '누른 선택지가 다음 질문으로 전송되어 답변이 나온다');
+    // 5) 되묻기가 아닌 보통 답변에는 선택지가 붙지 않는다
+    q.answer = '수수료는 매월 10일까지 확정되며 지국별로 지급됩니다. 자세한 내용은 규정집을 참고하세요. [[참조: 1]]';
+    await ask(q, '수수료 지급일'); await q.waitForTimeout(300);
+    ok(await q.locator('.msg.bot:last-child .dc-card').count() === 0, '보통 답변 아래에는 선택지가 나오지 않는다');
+    ok(q.errs.length === 0, '페이지 오류 없음' + (q.errs.length ? JSON.stringify(q.errs) : ''));
+    // 6) 문서 고르기 단계(문서가 많을 때)에서 AI가 되묻기만 하고 선택지를 안 준 경우
+    const r = await mkPage(); await login(r, 'u1'); await r.evaluate(INJECT);
+    r.route_reply = () => JSON.stringify({ action: 'ask', question: '어떤 수수료에 대해 문의하시나요?', options: [] });
+    await ask(r, '수수료'); await r.waitForSelector('.msg.bot:last-child .dc-card', { timeout: 4000 });
+    labs = await chipLabels(r);
+    ok(labs.length >= 2 && labs.every(t => ['수수료 계좌 변경 안내', '보증금 조회 방법', '위촉 절차'].includes(t)) && r.reqs.filter(x => !x.isRoute).length === 0, '문서가 많아 문서를 고르는 단계에서 AI가 선택지 없이 되물어도 실제 문서 제목이 선택지로 나온다 (' + labs.join(' / ') + ')');
+    ok(r.errs.length === 0, '페이지 오류 없음(문서 고르기 단계)' + (r.errs.length ? JSON.stringify(r.errs) : ''));
+  }
+
   console.log('[움직임 효과]');
   const m1 = await mkPage();
   await m1.addInitScript(() => { window.__tl = []; const tick = () => { const o = document.getElementById('db-loading'), c = document.querySelector('#screen-login .login-card'); if (c) window.__tl.push({ t: performance.now(), ov: o ? getComputedStyle(o).display : 'none', ovOp: o ? Number(getComputedStyle(o).opacity) : 0, ready: document.body.classList.contains('app-ready'), cardOp: Number(getComputedStyle(c).opacity), anim: getComputedStyle(c).animationName }); setTimeout(tick, 16); }; document.addEventListener('DOMContentLoaded', tick); });

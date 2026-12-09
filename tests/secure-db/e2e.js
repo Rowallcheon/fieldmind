@@ -134,6 +134,16 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   ok(ad.users === 2 && ad.logs >= 2, '관리자는 회원·대화기록 전체를 본다');
   const w = await b.evaluate(async () => { const r = await sb.from('notices').insert({ id: 'n2', title: '새 공지', body: 'b' }); const k = await sb.from('app_settings').upsert({ key: 'gemini_api_key', value: 'AIzaNEW' }, { onConflict: 'key' }); return { n: !r.error, k: !k.error }; });
   ok(w.n && FX.notices.some(n => n.id === 'n2'), '관리자는 공지를 쓸 수 있다');
+  // 문서 복사(여러 건을 한 번에 insert): supabase-js 가 columns="id","model_id",… 를 붙여 보내도 서버 규칙을 통과해 저장되어야 한다
+  { const before = SB_LOG.length;
+    const cp = await b.evaluate(async () => {
+      const a = await dbIns('documents', [{ id: 'cp1', model_id: 'm2', title: '복사본1', cat: '기타', content: '본문1' }, { id: 'cp2', model_id: 'm2', title: '복사본2', cat: '기타', content: '본문2' }]);
+      const c = await dbIns('documents', [{ id: 'cp3', model_id: 'm2', title: '복사본3', cat: '기타', content: '본문3' }, { id: 'cp4', model_id: 'm2', title: '복사본4', cat: '기타', content: '본문4', enabled: false }]);   // 끈 문서가 섞여 열이 다른 경우
+      return { a, c };
+    });
+    const posts = SB_LOG.slice(before).filter(x => x.t === 'documents' && x.method === 'POST');
+    ok(cp.a && cp.c && ['cp1', 'cp2', 'cp3', 'cp4'].every(id => FX.documents.some(d => d.id === id)) && FX.documents.find(d => d.id === 'cp4').enabled === false, '문서를 여러 건씩 복사(insert 배열)하면 서버 규칙을 통과해 모두 저장된다 (열이 다른 행이 섞여도)');
+    ok(posts.length === 2 && posts.every(x => /columns=/.test(x.qs) && !/%22|"/.test(x.qs)), '서버는 columns 의 큰따옴표를 벗겨 DB에 전달한다 (' + posts.map(x => decodeURIComponent(x.qs)).join(' | ') + ')'); }
   ok(w.k, '최종관리자(admin)는 API 키를 저장할 수 있다');
   ok(b.outside.length === 0 && b.errs.length === 0, '관리자 화면도 직접 요청·오류 없음 ' + b.errs.join('|'));
 

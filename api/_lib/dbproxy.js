@@ -46,6 +46,20 @@ function colList(s) {
   return cols;
 }
 
+/** insert 에 붙는 columns 파라미터: supabase-js 는 여러 건을 한 번에 넣을 때 columns="id","model_id",… 처럼 이름마다 큰따옴표를 붙여 보낸다.
+ *  이름 하나하나가 따옴표 없이 또는 따옴표로 감싼 영문·숫자·밑줄일 때만 허용하고, 따옴표를 벗겨 돌려준다. */
+function columnsList(s) {
+  const parts = String(s).replace(/\s+/g, '').split(',');
+  if (!parts.length || parts.length > 100) throw bad();
+  return parts.map(x => {
+    const m = /^"([A-Za-z0-9_]+)"$|^([A-Za-z0-9_]+)$/.exec(x);
+    if (!m) throw bad();
+    const c = m[1] || m[2];
+    if (!COL_RE.test(c)) throw bad();
+    return c;
+  });
+}
+
 function allowed(perm, user) {
   if (perm === 'none') return false;
   if (perm === 'super') return user.id === SUPER_ADMIN_ID && user.role === 'admin';
@@ -93,7 +107,7 @@ function plan(req, user) {
   let hasFilter = false, sel = null;
   for (const [k, v] of src) {
     if (k === 'select') { sel = colList(v); continue; }
-    if (k === 'columns') { const cs = colList(v); if (cs.includes('*')) throw bad(); params.append(k, cs.join(',')); continue; }
+    if (k === 'columns') { params.append(k, columnsList(v).join(',')); continue; }
     if (k === 'on_conflict') { colList(v).forEach(c => { if (c === '*') throw bad(); }); params.append(k, v.replace(/\s+/g, '')); continue; }
     if (k === 'limit' || k === 'offset') { if (!/^\d{1,7}$/.test(v)) throw bad(); params.append(k, v); continue; }
     if (k === 'order') {

@@ -150,3 +150,15 @@ test('작은 표와 일반 사용자의 문서 읽기는 그대로 한 번에 �
   const out = await execute(plan(req('GET', 'documents', 'select=id,content&id=in.(d1,d2)'), USER), USER, { env: ENV, fetchImpl: fakeFetch(DATA), db: fakeDb });
   assert.deepStrictEqual(JSON.parse(out.body), [{ id: 'd1', content: 'x' }]);   // 범위 밖 d2 는 걸러진다
 });
+
+test('여러 건 insert 의 columns="id","model_id" (supabase-js 가 큰따옴표를 붙여 보냄)는 허용되고 따옴표를 벗겨 전달한다 — 문서 복사', () => {
+  const q = 'columns=' + encodeURIComponent('"id","model_id","title","cat","content","enabled"');
+  const p = plan(req('POST', 'documents', q, { prefer: 'return=minimal', body: [{ id: 'a', model_id: 'm', title: 't', cat: 'c', content: 'x' }] }), ADMIN);
+  assert.strictEqual(p.params.get('columns'), 'id,model_id,title,cat,content,enabled');
+  assert.strictEqual(plan(req('POST', 'documents', 'columns=id,model_id', { body: '[]' }), ADMIN).params.get('columns'), 'id,model_id');   // 따옴표 없이도
+  // 엉뚱한 값은 계속 막는다
+  for (const bad of ['"id;drop table x"', '"id"x', '"id', 'id"', '*', '"*"', '', '"id",', '"id"|"title"', "'id'", '"i d"']) {
+    if (bad === '"i d"') continue;   // 공백은 제거되므로 "id" 로 읽힌다(허용)
+    denied(() => plan(req('POST', 'documents', 'columns=' + encodeURIComponent(bad), { body: '[]' }), ADMIN), 400);
+  }
+});

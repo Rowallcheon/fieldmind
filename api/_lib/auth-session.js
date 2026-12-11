@@ -7,7 +7,7 @@ async function run({ user, db }) {
   const rows = await db.select('users', { select: 'id,name,dept,role,status', filters: [['id', 'eq', user.id]], limit: 1 });
   const u = rows[0];
   if (!u || u.status !== 'active') throw new HttpError(401, '로그인이 필요합니다. 다시 로그인해 주세요.');
-  return { user: { id: u.id, name: u.name, dept: u.dept || '', role: u.role === 'admin' ? 'admin' : 'user', status: u.status } };
+  return { user: { id: u.id, name: u.name, dept: u.dept || '', role: u.role === 'admin' ? 'admin' : 'user', status: u.status, mustChangePw: !!user.mustChangePw } };
 }
 
 module.exports = { run };

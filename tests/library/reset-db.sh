@@ -9,4 +9,6 @@ update users set status='active' where id in ('u1','u2','admin','mgr');
 update users set name='김현장', dept='설치' where id='u1';
 update users set name='이현장', dept='스토어' where id='u2';
 update users set role='admin' where id in ('admin','mgr');
+delete from users where id in ('inst1','inst2');
+update users set must_change_pw=false;
 SQL

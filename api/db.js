@@ -10,7 +10,7 @@ const { handleAi } = require('./_lib/ai');
 
 module.exports = async function (req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  const fail = (status, message) => { res.statusCode = status; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.end(JSON.stringify({ message, code: 'PG' + status })); };
+  const fail = (status, message, code) => { res.statusCode = status; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.end(JSON.stringify({ message, code: code || 'PG' + status })); };
   try {
     if (req.method !== 'POST') throw new HttpError(405, '허용되지 않는 요청입니다.');
     const body = await readBody(req, 4 * 1024 * 1024);
@@ -26,7 +26,7 @@ module.exports = async function (req, res) {
   } catch (e) {
     if (e instanceof HttpError) {
       if (e.detail) console.error('[db]', e.status, e.message, JSON.stringify(e.detail));
-      return fail(e.status, e.message);
+      return fail(e.status, e.message, e.extra && e.extra.code);
     }
     console.error('[db] unexpected', e && e.stack || e);
     fail(500, '서버 오류가 발생했습니다.');

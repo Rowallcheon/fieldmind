@@ -6,8 +6,8 @@
 //  op 'status'  { ids:[…], status:'active'|'inactive' }      → { changed:n }
 // 규칙: 관리자 권한(role=admin)을 주거나 관리자 계정을 고치는 것은 최종관리자(admin)만 할 수 있다.
 //       본인 계정은 삭제·비활성화·권한 변경을 할 수 없고, 최종관리자 계정의 아이디는 바꿀 수 없다.
-const { handler, HttpError, clearAuthCache } = require('./_lib/http');
-const { SUPER_ADMIN_ID } = require('./_lib/auth');
+const { handler, HttpError, clearAuthCache, hasMustChangeColumn } = require('./_lib/http');
+const { SUPER_ADMIN_ID, sameAsName } = require('./_lib/auth');
 
 const MAX_CREATE = 200, MAX_IDS = 500, CHUNK = 100;
 
@@ -38,7 +38,7 @@ function mayTouch(actor, target) {
 }
 async function loadTargets(db, ids) {
   const rows = [];
-  for (const part of chunks(ids, CHUNK)) rows.push(...await db.select('users', { select: 'id,role,status', filters: [['id', 'in', part]] }));
+  for (const part of chunks(ids, CHUNK)) rows.push(...await db.select('users', { select: 'id,name,role,status', filters: [['id', 'in', part]] }));
   return rows;
 }
 function idList(v) {
@@ -60,9 +60,11 @@ const ops = {
       try {
         const row = { id: needId(u && u.id), pw: pwOk(u && u.pw), name: str(u && u.name, 100, '이름'), dept: str(u && u.dept, 200, '소속', true), role };
         if (seen.has(row.id)) { invalid.push(row.id); continue; }
+        if (sameAsName(row.pw, row.name)) row.must_change = true;   // 처음 비밀번호가 이름이면 첫 로그인 때 바꾸게 한다
         seen.add(row.id); rows.push(row);
       } catch (e) { if (!(e instanceof HttpError)) throw e; invalid.push(String(u && u.id || '')); }
     }
+    if (rows.some(r => r.must_change) && !(await hasMustChangeColumn(db))) throw new HttpError(503, '데이터베이스 준비(첫 비밀번호 변경 기능)가 끝나지 않아 처음 비밀번호를 이름으로 등록할 수 없습니다. 관리자에게 문의해 주세요.');
     const inserted = rows.length ? ((await db.rpc('auth_create_users', { p_rows: rows })) || []) : [];
     const got = new Set(inserted);
     return { ok: true, inserted, skipped: rows.map(r => r.id).filter(i => !got.has(i)), invalid };
@@ -102,8 +104,11 @@ const ops = {
     }
     if (ch.pw !== undefined && ch.pw !== '') {
       pwOk(ch.pw);
-      if (ch.pw.length < 4) throw new HttpError(400, '비밀번호는 4자 이상이어야 합니다.');
+      const toName = sameAsName(ch.pw, patch.name !== undefined ? patch.name : target.name);
+      if (ch.pw.length < 4 && !toName) throw new HttpError(400, '비밀번호는 4자 이상이어야 합니다.');   // 이름(처음 비밀번호)은 3글자여도 된다
+      if (toName && !(await hasMustChangeColumn(db))) throw new HttpError(503, '데이터베이스 준비(첫 비밀번호 변경 기능)가 끝나지 않아 비밀번호를 이름으로 지정할 수 없습니다.');
       if (!(await db.rpc('auth_set_password', { p_id: finalId, p_pw: ch.pw }))) throw new HttpError(500, '비밀번호 변경에 실패했습니다.');
+      if (toName) await db.update('users', [['id', 'eq', finalId]], { must_change_pw: true });   // 이름으로 되돌리면 다시 첫 로그인 때 바꾸게 한다
     }
     return { ok: true, id: finalId };
   },

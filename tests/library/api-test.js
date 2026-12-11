@@ -339,6 +339,62 @@ async function upload(token, fileName, bytes, extra) {
     await shim.pool.query("update users set id='u1' where id='u1_new'");
   });
 
+  console.log('[첫 비밀번호(이름) 강제 변경]');
+  const must = async (id, pw) => (await api('auth-login', { id, pw }));
+  await step('user-admin create 로 이름=비밀번호 계정을 만들면 표시되고, 다른 비밀번호·기존 회원은 표시되지 않는다', async () => {
+    const r = await api('user-admin', { op: 'create', users: [{ id: 'inst1', pw: '박설치', name: '박설치', dept: '설치법인' }, { id: 'inst2', pw: 'Zx9!kq', name: '최설치', dept: '설치법인' }] }, A);
+    assert.equal(r.status, 200, JSON.stringify(r.json)); assert.deepEqual(r.json.inserted.sort(), ['inst1', 'inst2']);
+    const q = await shim.pool.query("select id, must_change_pw from users where id in ('inst1','inst2','u1') order by id");
+    assert.deepEqual(q.rows.map(x => x.id + ':' + x.must_change_pw), ['inst1:true', 'inst2:false', 'u1:false']);
+    assert.equal((await must('inst1', '박설치')).json.user.mustChangePw, true);
+    assert.equal((await must('inst2', 'Zx9!kq')).json.user.mustChangePw, false);
+    assert.equal((await must('u1', 'pw1')).json.user.mustChangePw, false);
+  });
+  let I1;
+  await step('바꾸기 전에는 비밀번호 변경·세션 확인 외 모든 API가 403 PW_CHANGE_REQUIRED', async () => {
+    I1 = (await must('inst1', '박설치')).json.token;
+    for (const [name, body] of [['library-tree', {}], ['library-admin', { action: 'overview' }], ['course', { action: 'list' }], ['user-admin', { op: 'status', ids: ['x'], status: 'active' }], ['db', { method: 'GET', path: '/rest/v1/groups', query: 'select=*' }], ['ai', { model: 'gemini-x', request: { a: 1 } }]]) {
+      const r = await api(name, body, I1);
+      assert.equal(r.status, 403, name + ' ' + JSON.stringify(r.json));
+      assert.equal(r.json.code || (r.json.error && r.json.error.code), 'PW_CHANGE_REQUIRED', name + ' ' + JSON.stringify(r.json));
+    }
+    const ses = await api('auth-session', {}, I1);
+    assert.equal(ses.status, 200); assert.equal(ses.json.user.mustChangePw, true);
+  });
+  await step('이름(공백·대소문자 달라도)과 같은 비밀번호로는 못 바꾼다 · 틀린 현재 비밀번호도 거절', async () => {
+    assert.equal((await api('auth-password', { current: '박설치', next: '박설치' }, I1)).status, 400);
+    const r = await api('auth-password', { current: '박설치', next: ' 박 설치 ' }, I1);
+    assert.equal(r.status, 400); assert.match(r.json.error, /이름/);
+    assert.equal((await api('auth-password', { current: 'wrong', next: 'NewPass#1' }, I1)).status, 403);
+    assert.equal((await api('library-tree', {}, I1)).status, 403);   // 실패한 시도로는 풀리지 않는다
+  });
+  await step('새 비밀번호로 바꾸면 같은 토큰으로 바로 풀리고, 예전 비밀번호는 로그인 불가', async () => {
+    assert.equal((await api('auth-password', { current: '박설치', next: 'NewPass#1' }, I1)).status, 200);
+    assert.equal((await api('library-tree', {}, I1)).status, 200);
+    { const d = await api('db', { method: 'GET', path: '/rest/v1/groups', query: 'select=*' }, I1); assert.equal(d.status, 200, JSON.stringify(d.json)); }
+    assert.equal((await must('inst1', '박설치')).status, 401);
+    const again = await must('inst1', 'NewPass#1');
+    assert.equal(again.json.user.mustChangePw, false);
+    assert.equal((await shim.pool.query("select must_change_pw from users where id='inst1'")).rows[0].must_change_pw, false);
+  });
+  await step('기존 회원은 영향 없음: 비밀번호가 이름과 같아도 제한 없이 쓰고, 다른 계정으로 만든 회원도 그대로', async () => {
+    assert.equal((await api('library-tree', {}, U1)).status, 200);
+    const I2 = (await must('inst2', 'Zx9!kq')).json.token;
+    assert.equal((await api('library-tree', {}, I2)).status, 200);
+  });
+  await step('관리자가 비밀번호를 이름으로 되돌리면 다시 제한되고, 일반 회원도 이름으로는 못 바꾼다', async () => {
+    const r = await api('user-admin', { op: 'update', id: 'inst1', changes: { pw: '박설치' } }, A);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const T = (await must('inst1', '박설치')).json;
+    assert.equal(T.user.mustChangePw, true);
+    assert.equal((await api('library-tree', {}, T.token)).status, 403);
+    assert.equal((await api('auth-password', { current: '박설치', next: '박설치' }, T.token)).status, 400);
+    assert.equal((await api('auth-password', { current: '박설치', next: 'Other#77' }, T.token)).status, 200);
+    assert.equal((await api('library-tree', {}, T.token)).status, 200);
+    const t1 = await login('u2', 'pw2');   // 기존 회원이 이름으로 바꾸려는 경우도 같은 규칙
+    assert.equal((await api('auth-password', { current: 'pw2', next: '이현장' }, t1)).status, 400);
+  });
+
   console.log('\n통과 ' + pass + ' / 실패 ' + fails.length);
   if (fails.length) console.log('실패 목록:\n - ' + fails.join('\n - '));
   await Promise.all([shim.close(), s3.close(), drive.close(), srv.close()]); await shim.pool.end();

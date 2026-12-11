@@ -13,7 +13,7 @@ const libLogin = require('../api/library-login');
 
 // 가짜 DB: users 표 + auth_* DB 함수 흉내 (비밀번호는 'H:' 접두사를 붙여 "암호화"한 것으로 취급)
 function fakeDb(initial) {
-  const users = initial.map(u => Object.assign({ dept: '', status: 'active', role: 'user', pw: '', pw_hash: '' }, u));
+  const users = initial.map(u => Object.assign({ dept: '', status: 'active', role: 'user', pw: '', pw_hash: '', must_change_pw: false }, u));
   const calls = [];
   const match = (row, [col, op, val]) => op === 'eq' ? row[col] === val : op === 'in' ? val.includes(row[col]) : false;
   const db = {
@@ -30,12 +30,14 @@ function fakeDb(initial) {
       if (fn === 'auth_set_password') { const u = users.find(x => x.id === args.p_id); if (!u) return false; u.pw_hash = 'H:' + args.p_pw; u.pw = ''; return true; }
       if (fn === 'auth_create_users') {
         const out = [];
-        for (const r of args.p_rows) if (!users.find(x => x.id === r.id)) { users.push({ id: r.id, name: r.name, dept: r.dept || '', role: r.role === 'admin' ? 'admin' : 'user', status: 'active', pw: '', pw_hash: 'H:' + r.pw }); out.push(r.id); }
+        for (const r of args.p_rows) if (!users.find(x => x.id === r.id)) { users.push({ id: r.id, name: r.name, dept: r.dept || '', role: r.role === 'admin' ? 'admin' : 'user', status: 'active', pw: '', pw_hash: 'H:' + r.pw, must_change_pw: !!r.must_change }); out.push(r.id); }
         return out;
       }
       throw new Error('unknown rpc ' + fn);
     },
-    async select(table, { filters = [], limit } = {}) { return users.filter(r => filters.every(f => match(r, f))).slice(0, limit || 1e9).map(r => Object.assign({}, r)); },
+    async select(table, { select, filters = [], limit } = {}) {
+      if (db.noFlagCol && /must_change_pw/.test(select || '')) { const e = new Error('db'); e.status = 500; e.detail = { status: 400, body: { code: '42703' } }; throw e; }   // 아직 SQL이 적용되지 않은 DB 흉내
+      return users.filter(r => filters.every(f => match(r, f))).slice(0, limit || 1e9).map(r => Object.assign({}, r)); },
     async update(table, filters, patch) { const rows = users.filter(r => filters.every(f => match(r, f))); rows.forEach(r => Object.assign(r, patch)); return rows.map(r => Object.assign({}, r)); },
     async remove(table, filters) { const rows = users.filter(r => filters.every(f => match(r, f))); rows.forEach(r => users.splice(users.indexOf(r), 1)); return rows; },
   };
@@ -55,7 +57,7 @@ const rejects = (p, status) => assert.rejects(p, e => e.status === status);
 test('로그인: 암호화된 비밀번호로 성공하고 응답에 비밀번호가 없다', async () => {
   const db = base();
   const r = await L(db, 'u1', 'pw1');
-  assert.deepEqual(r.user, { id: 'u1', name: '사용자', dept: '지국', role: 'user', status: 'active' });
+  assert.deepEqual(r.user, { id: 'u1', name: '사용자', dept: '지국', role: 'user', status: 'active', mustChangePw: false });
   assert.ok(!JSON.stringify(r).includes('pw1'));
   assert.equal(verifyToken(r.token).uid, 'u1');
 });
@@ -93,12 +95,68 @@ test('세션 복원: 활성 계정만, 비활성·삭제된 계정은 401', asyn
 });
 test('비밀번호 변경: 현재 비밀번호를 확인하고, 새 값은 암호화 저장, 평문은 비운다', async () => {
   const db = base(); auth._fails.clear();
-  await rejects(authPassword.run({ body: { current: 'zzz', next: 'newpass' }, user: { id: 'u1' }, db, req: req('3.3.3.3') }), 403);
+  await rejects(authPassword.run({ body: { current: 'zzz', next: 'newpass' }, user: { id: 'u1', name: '사용자' }, db, req: req('3.3.3.3') }), 403);
   await rejects(authPassword.run({ body: { current: 'pw1', next: 'abc' }, user: { id: 'u1' }, db, req: req() }), 400);
   await rejects(authPassword.run({ body: { current: 'pw1', next: 'pw1' }, user: { id: 'u1' }, db, req: req() }), 400);
   await authPassword.run({ body: { current: 'pw1', next: 'newpass' }, user: { id: 'u1' }, db, req: req() });
   assert.equal(db.users.find(u => u.id === 'u1').pw_hash, 'H:newpass');
   assert.equal((await L(db, 'u1', 'newpass')).user.id, 'u1');
+});
+
+// ── 첫 비밀번호(이름) 강제 변경 ──
+const freshAuth = () => { const h = require('../api/_lib/http'); h.clearAuthCache(); return h; };
+const rq = uid => ({ headers: { authorization: 'Bearer ' + require('../api/_lib/http').signToken({ uid }) } });
+test('이름 비교: 공백·대소문자·한글 조합 방식 차이는 같은 것으로 본다', () => {
+  assert.ok(auth.sameAsName('홍길동', '홍길동')); assert.ok(auth.sameAsName(' 홍 길동 ', '홍길동')); assert.ok(auth.sameAsName('Kim Lee', 'kim lee'));
+  assert.ok(auth.sameAsName('\u1112\u1169\u11bc\u1100\u1175\u11af\u1103\u1169\u11bc', '홍길동'));   // 풀어쓴 한글(NFD)
+  assert.ok(!auth.sameAsName('홍길동1', '홍길동')); assert.ok(!auth.sameAsName('', '')); assert.ok(!auth.sameAsName('abc', ''));
+});
+test('첫 비밀번호: 이름으로 만든 계정은 로그인 응답에 mustChangePw, 다른 비밀번호·기존 회원은 아님', async () => {
+  freshAuth(); auth._fails.clear();
+  const db = base();
+  await U('create', A, { db, body: { users: [{ id: 't1', pw: '홍길동', name: '홍길동' }, { id: 't2', pw: 'Other1!', name: '김철수' }] } });
+  assert.equal(db.users.find(u => u.id === 't1').must_change_pw, true);
+  assert.equal(db.users.find(u => u.id === 't2').must_change_pw, false);
+  assert.equal((await L(db, 't1', '홍길동', '4.4.4.1')).user.mustChangePw, true);
+  assert.equal((await L(db, 't2', 'Other1!', '4.4.4.2')).user.mustChangePw, false);
+  assert.equal((await L(db, 'u1', 'pw1', '4.4.4.3')).user.mustChangePw, false);   // 기존 회원
+});
+test('첫 비밀번호: 바꾸기 전에는 다른 요청이 403(PW_CHANGE_REQUIRED), 비밀번호 변경·세션 확인은 허용', async () => {
+  const { authenticate } = freshAuth(); auth._fails.clear();
+  const db = base(); db.users.find(u => u.id === 'u1').must_change_pw = true;
+  await assert.rejects(authenticate(rq('u1'), db), e => e.status === 403 && e.extra.code === 'PW_CHANGE_REQUIRED');
+  await assert.rejects(authenticate(rq('u1'), db), e => e.status === 403);   // 기억해 두지 않으므로 계속 막힌다
+  const ok = await authenticate(rq('u1'), db, { allowMustChange: true });
+  assert.equal(ok.mustChangePw, true);
+  assert.equal((await authSession.run({ user: ok, db })).user.mustChangePw, true);
+});
+test('첫 비밀번호: 이름과 같은 비밀번호로는 못 바꾸고, 바꾸면 제한이 풀린다', async () => {
+  const { authenticate } = freshAuth(); auth._fails.clear();
+  const db = base(); const u = db.users.find(x => x.id === 'u1'); u.must_change_pw = true; u.pw_hash = 'H:사용자';
+  const me = await authenticate(rq('u1'), db, { allowMustChange: true });
+  await rejects(authPassword.run({ body: { current: '사용자', next: ' 사용자 ' }, user: me, db, req: req('5.5.5.1') }), 400);
+  assert.equal(u.must_change_pw, true);
+  await authPassword.run({ body: { current: '사용자', next: 'Better#1' }, user: me, db, req: req('5.5.5.2') });
+  assert.equal(u.must_change_pw, false);
+  assert.equal((await authenticate(rq('u1'), db)).id, 'u1');   // 이제 다른 요청도 된다
+  assert.equal((await L(db, 'u1', 'Better#1', '5.5.5.3')).user.mustChangePw, false);
+});
+test('첫 비밀번호: 관리자가 비밀번호를 이름으로 되돌리면 다시 표시된다', async () => {
+  freshAuth();
+  const db = base();
+  await U('update', A, { db, body: { id: 'u1', changes: { pw: '사용자' } } });
+  assert.equal(db.users.find(u => u.id === 'u1').must_change_pw, true);
+  await U('update', A, { db, body: { id: 'u1', changes: { pw: 'elsewhere1' } } });   // 다른 값으로 지정해도 표시는 그대로(바꿀 때까지 유지)
+  assert.equal(db.users.find(u => u.id === 'u1').must_change_pw, true);
+});
+test('첫 비밀번호: DB에 열이 아직 없으면 로그인·요청은 그대로 되고, 이름으로 계정 만들기만 막는다', async () => {
+  const { authenticate } = freshAuth(); auth._fails.clear();
+  const db = base(); db.noFlagCol = true;
+  assert.equal((await L(db, 'u1', 'pw1', '6.6.6.1')).user.mustChangePw, false);
+  assert.equal((await authenticate(rq('u1'), db)).id, 'u1');
+  await rejects(U('create', A, { db, body: { users: [{ id: 'z1', pw: '이름', name: '이름' }] } }), 503);
+  assert.ok(!db.users.find(u => u.id === 'z1'));
+  assert.deepEqual((await U('create', A, { db, body: { users: [{ id: 'z2', pw: 'x1234', name: '이름' }] } })).inserted, ['z2']);
 });
 
 // ── 회원 관리 ──
@@ -199,7 +257,7 @@ test('로그인 확인은 짧게 기억하고, 회원 관리 후에는 바로 �
   const token = signToken({ uid: 'u9' });
   const rq = { headers: { authorization: 'Bearer ' + token } };
   const a = await authenticate(rq, db), b = await authenticate(rq, db);
-  assert.deepStrictEqual(a, { id: 'u9', name: '홍', role: 'user' }); assert.deepStrictEqual(b, a);
+  assert.deepStrictEqual(a, { id: 'u9', name: '홍', role: 'user', mustChangePw: false }); assert.deepStrictEqual(b, a);
   assert.strictEqual(lookups, 1, '두 번째 요청은 DB 조회 없이');
   a.role = 'admin';                                      // 돌려준 객체를 바꿔도 기억된 값은 안전
   assert.strictEqual((await authenticate(rq, db)).role, 'user');

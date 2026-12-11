@@ -73,18 +73,48 @@ const AUTH_TTL_MS = Number(process.env.AUTH_CACHE_MS === undefined ? 10000 : pro
 const authCache = new Map();
 function clearAuthCache() { authCache.clear(); }
 
-async function authenticate(req, db) {
+// 처음 비밀번호(이름)로 로그인한 회원은 비밀번호를 바꾸기 전까지 비밀번호 변경 외에는 쓸 수 없다(users.must_change_pw).
+// 열이 아직 없는 DB(SQL 적용 전)에서도 로그인·요청이 그대로 되도록, 열이 없다는 오류(42703)는 "표시 없음"으로 본다.
+const PW_CHANGE_CODE = 'PW_CHANGE_REQUIRED';
+const isMissingColumn = e => !!(e && e.detail && e.detail.body && e.detail.body.code === '42703');
+let noFlagColUntil = 0;   // 열이 없다고 확인된 뒤 잠시 동안은 다시 묻지 않는다
+async function readMustChange(db, id) {
+  if (Date.now() < noFlagColUntil) return false;
+  try {
+    const rows = await db.select('users', { select: 'must_change_pw', filters: [['id', 'eq', id]], limit: 1 });
+    return !!(rows[0] && rows[0].must_change_pw);
+  } catch (e) {
+    if (isMissingColumn(e)) { noFlagColUntil = Date.now() + 60000; return false; }
+    throw e;
+  }
+}
+async function hasMustChangeColumn(db) {
+  try { await db.select('users', { select: 'must_change_pw', limit: 1 }); return true; }
+  catch (e) { if (isMissingColumn(e)) return false; throw e; }
+}
+
+async function authenticate(req, db, opts = {}) {
   const h = (req.headers && (req.headers.authorization || req.headers.Authorization)) || '';
   const m = /^Bearer\s+(.+)$/i.exec(h);
   const payload = m ? verifyToken(m[1].trim()) : null;
   if (!payload || !payload.uid) throw new HttpError(401, '로그인이 필요합니다. 다시 로그인해 주세요.');
   const now = Date.now(), hit = AUTH_TTL_MS > 0 ? authCache.get(payload.uid) : null;
   if (hit && hit.exp > now) return Object.assign({}, hit.user);
-  const rows = await db.select('users', { select: 'id,name,role,status', filters: [['id', 'eq', payload.uid]], limit: 1 });
+  const useFlag = now >= noFlagColUntil;
+  let rows;
+  try {
+    rows = await db.select('users', { select: useFlag ? 'id,name,role,status,must_change_pw' : 'id,name,role,status', filters: [['id', 'eq', payload.uid]], limit: 1 });
+  } catch (e) {
+    if (!useFlag || !isMissingColumn(e)) throw e;
+    noFlagColUntil = now + 60000;
+    rows = await db.select('users', { select: 'id,name,role,status', filters: [['id', 'eq', payload.uid]], limit: 1 });
+  }
   const u = rows[0];
   if (!u || u.status !== 'active') { authCache.delete(payload.uid); throw new HttpError(401, '로그인이 필요합니다. 다시 로그인해 주세요.'); }
-  const user = { id: u.id, name: u.name, role: u.role === 'admin' ? 'admin' : 'user' };
-  if (AUTH_TTL_MS > 0) { if (authCache.size > 5000) authCache.clear(); authCache.set(payload.uid, { user, exp: now + AUTH_TTL_MS }); }
+  const user = { id: u.id, name: u.name, role: u.role === 'admin' ? 'admin' : 'user', mustChangePw: !!u.must_change_pw };
+  // 비밀번호를 바꿔야 하는 회원은 기억하지 않는다 → 바꾼 직후 다른 서버에서도 바로 풀린다
+  if (AUTH_TTL_MS > 0 && !user.mustChangePw) { if (authCache.size > 5000) authCache.clear(); authCache.set(payload.uid, { user, exp: now + AUTH_TTL_MS }); }
+  if (user.mustChangePw && !opts.allowMustChange) throw new HttpError(403, '처음 비밀번호를 사용 중입니다. 비밀번호를 먼저 바꿔 주세요.', null, { code: PW_CHANGE_CODE });
   return Object.assign({}, user);
 }
 
@@ -108,7 +138,7 @@ function handler(run, opts = {}) {
       const body = await readBody(req, opts.maxBody);
       let user = null;
       if (auth !== 'none') {
-        user = await authenticate(req, db);
+        user = await authenticate(req, db, { allowMustChange: !!opts.allowMustChange });
         if (auth === 'admin' && user.role !== 'admin') throw new HttpError(403, '관리자만 사용할 수 있습니다.');
       }
       const result = await run({ body, user, db, r2: opts.needsR2 ? makeR2() : null, storage: opts.needsStorage ? makeStorage() : null, req });
@@ -125,4 +155,4 @@ function handler(run, opts = {}) {
   };
 }
 
-module.exports = { HttpError, handler, authenticate, clearAuthCache, signToken, verifyToken, safeEqual, readBody, TOKEN_TTL_SEC };
+module.exports = { HttpError, handler, authenticate, clearAuthCache, readMustChange, hasMustChangeColumn, PW_CHANGE_CODE, signToken, verifyToken, safeEqual, readBody, TOKEN_TTL_SEC };

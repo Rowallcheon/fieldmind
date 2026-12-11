@@ -341,13 +341,13 @@ async function upload(token, fileName, bytes, extra) {
 
   console.log('[첫 비밀번호(이름) 강제 변경]');
   const must = async (id, pw) => (await api('auth-login', { id, pw }));
-  await step('user-admin create 로 이름=비밀번호 계정을 만들면 표시되고, 다른 비밀번호·기존 회원은 표시되지 않는다', async () => {
+  await step('user-admin create 로 새로 만든 계정은 비밀번호가 이름이든 아니든 모두 표시되고, 기존 회원은 표시되지 않는다', async () => {
     const r = await api('user-admin', { op: 'create', users: [{ id: 'inst1', pw: '박설치', name: '박설치', dept: '설치법인' }, { id: 'inst2', pw: 'Zx9!kq', name: '최설치', dept: '설치법인' }] }, A);
     assert.equal(r.status, 200, JSON.stringify(r.json)); assert.deepEqual(r.json.inserted.sort(), ['inst1', 'inst2']);
     const q = await shim.pool.query("select id, must_change_pw from users where id in ('inst1','inst2','u1') order by id");
-    assert.deepEqual(q.rows.map(x => x.id + ':' + x.must_change_pw), ['inst1:true', 'inst2:false', 'u1:false']);
+    assert.deepEqual(q.rows.map(x => x.id + ':' + x.must_change_pw), ['inst1:true', 'inst2:true', 'u1:false']);
     assert.equal((await must('inst1', '박설치')).json.user.mustChangePw, true);
-    assert.equal((await must('inst2', 'Zx9!kq')).json.user.mustChangePw, false);
+    assert.equal((await must('inst2', 'Zx9!kq')).json.user.mustChangePw, true);   // 이름이 아닌 비밀번호로 만들어도 표시
     assert.equal((await must('u1', 'pw1')).json.user.mustChangePw, false);
   });
   let I1;
@@ -377,9 +377,12 @@ async function upload(token, fileName, bytes, extra) {
     assert.equal(again.json.user.mustChangePw, false);
     assert.equal((await shim.pool.query("select must_change_pw from users where id='inst1'")).rows[0].must_change_pw, false);
   });
-  await step('기존 회원은 영향 없음: 비밀번호가 이름과 같아도 제한 없이 쓰고, 다른 계정으로 만든 회원도 그대로', async () => {
+  await step('기존 회원은 영향 없음 · 이름 아닌 비밀번호로 만든 새 계정도 바꾸기 전에는 제한', async () => {
     assert.equal((await api('library-tree', {}, U1)).status, 200);
     const I2 = (await must('inst2', 'Zx9!kq')).json.token;
+    assert.equal((await api('library-tree', {}, I2)).status, 403);
+    assert.equal((await api('auth-password', { current: 'Zx9!kq', next: '최설치' }, I2)).status, 400);   // 이름으로는 못 바꿈
+    assert.equal((await api('auth-password', { current: 'Zx9!kq', next: 'Fresh#4321' }, I2)).status, 200);
     assert.equal((await api('library-tree', {}, I2)).status, 200);
   });
   await step('관리자가 비밀번호를 이름으로 되돌리면 다시 제한되고, 일반 회원도 이름으로는 못 바꾼다', async () => {

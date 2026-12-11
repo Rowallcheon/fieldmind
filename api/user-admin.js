@@ -1,6 +1,6 @@
 'use strict';
 // POST /api/user-admin  { op, ... }  — 관리자 전용 회원 관리 (브라우저가 회원 표를 직접 고치지 못하게 서버가 대신 한다)
-//  op 'create'  { users:[{id,pw,name,dept,role}] }          → { inserted:[id…], skipped:[id…] }
+//  op 'create'  { users:[{id,pw,name,dept,role}] }          → { inserted:[id…], skipped:[id…] }  (만든 계정은 모두 첫 로그인 때 비밀번호 변경 필요)
 //  op 'update'  { id, changes:{name,dept,role,status,newId,pw} } → { ok:true }
 //  op 'delete'  { ids:[…] }                                  → { deleted:n }
 //  op 'status'  { ids:[…], status:'active'|'inactive' }      → { changed:n }
@@ -60,11 +60,11 @@ const ops = {
       try {
         const row = { id: needId(u && u.id), pw: pwOk(u && u.pw), name: str(u && u.name, 100, '이름'), dept: str(u && u.dept, 200, '소속', true), role };
         if (seen.has(row.id)) { invalid.push(row.id); continue; }
-        if (sameAsName(row.pw, row.name)) row.must_change = true;   // 처음 비밀번호가 이름이면 첫 로그인 때 바꾸게 한다
+        row.must_change = true;   // 새로 만든 계정은 모두 첫 로그인 때 비밀번호를 바꾸게 한다(이름과 같은 값으로는 못 바꿈)
         seen.add(row.id); rows.push(row);
       } catch (e) { if (!(e instanceof HttpError)) throw e; invalid.push(String(u && u.id || '')); }
     }
-    if (rows.some(r => r.must_change) && !(await hasMustChangeColumn(db))) throw new HttpError(503, '데이터베이스 준비(첫 비밀번호 변경 기능)가 끝나지 않아 처음 비밀번호를 이름으로 등록할 수 없습니다. 관리자에게 문의해 주세요.');
+    if (rows.length && !(await hasMustChangeColumn(db))) throw new HttpError(503, '데이터베이스 준비(첫 비밀번호 변경 기능)가 끝나지 않아 계정을 만들 수 없습니다. 관리자에게 문의해 주세요.');   // 표시 없이 만들어지는 계정이 없도록
     const inserted = rows.length ? ((await db.rpc('auth_create_users', { p_rows: rows })) || []) : [];
     const got = new Set(inserted);
     return { ok: true, inserted, skipped: rows.map(r => r.id).filter(i => !got.has(i)), invalid };

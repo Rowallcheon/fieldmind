@@ -111,14 +111,14 @@ test('이름 비교: 공백·대소문자·한글 조합 방식 차이는 같은
   assert.ok(auth.sameAsName('\u1112\u1169\u11bc\u1100\u1175\u11af\u1103\u1169\u11bc', '홍길동'));   // 풀어쓴 한글(NFD)
   assert.ok(!auth.sameAsName('홍길동1', '홍길동')); assert.ok(!auth.sameAsName('', '')); assert.ok(!auth.sameAsName('abc', ''));
 });
-test('첫 비밀번호: 이름으로 만든 계정은 로그인 응답에 mustChangePw, 다른 비밀번호·기존 회원은 아님', async () => {
+test('첫 비밀번호: 새로 만든 계정은 비밀번호가 무엇이든 로그인 응답에 mustChangePw, 기존 회원은 아님', async () => {
   freshAuth(); auth._fails.clear();
   const db = base();
   await U('create', A, { db, body: { users: [{ id: 't1', pw: '홍길동', name: '홍길동' }, { id: 't2', pw: 'Other1!', name: '김철수' }] } });
   assert.equal(db.users.find(u => u.id === 't1').must_change_pw, true);
-  assert.equal(db.users.find(u => u.id === 't2').must_change_pw, false);
+  assert.equal(db.users.find(u => u.id === 't2').must_change_pw, true);   // 이름이 아닌 비밀번호로 만들어도 새 계정은 모두 표시
   assert.equal((await L(db, 't1', '홍길동', '4.4.4.1')).user.mustChangePw, true);
-  assert.equal((await L(db, 't2', 'Other1!', '4.4.4.2')).user.mustChangePw, false);
+  assert.equal((await L(db, 't2', 'Other1!', '4.4.4.2')).user.mustChangePw, true);
   assert.equal((await L(db, 'u1', 'pw1', '4.4.4.3')).user.mustChangePw, false);   // 기존 회원
 });
 test('첫 비밀번호: 바꾸기 전에는 다른 요청이 403(PW_CHANGE_REQUIRED), 비밀번호 변경·세션 확인은 허용', async () => {
@@ -149,14 +149,14 @@ test('첫 비밀번호: 관리자가 비밀번호를 이름으로 되돌리면 �
   await U('update', A, { db, body: { id: 'u1', changes: { pw: 'elsewhere1' } } });   // 다른 값으로 지정해도 표시는 그대로(바꿀 때까지 유지)
   assert.equal(db.users.find(u => u.id === 'u1').must_change_pw, true);
 });
-test('첫 비밀번호: DB에 열이 아직 없으면 로그인·요청은 그대로 되고, 이름으로 계정 만들기만 막는다', async () => {
+test('첫 비밀번호: DB에 열이 아직 없으면 로그인·요청은 그대로 되고, 계정 만들기만 막는다', async () => {
   const { authenticate } = freshAuth(); auth._fails.clear();
   const db = base(); db.noFlagCol = true;
   assert.equal((await L(db, 'u1', 'pw1', '6.6.6.1')).user.mustChangePw, false);
   assert.equal((await authenticate(rq('u1'), db)).id, 'u1');
   await rejects(U('create', A, { db, body: { users: [{ id: 'z1', pw: '이름', name: '이름' }] } }), 503);
   assert.ok(!db.users.find(u => u.id === 'z1'));
-  assert.deepEqual((await U('create', A, { db, body: { users: [{ id: 'z2', pw: 'x1234', name: '이름' }] } })).inserted, ['z2']);
+  await rejects(U('create', A, { db, body: { users: [{ id: 'z2', pw: 'x1234', name: '이름' }] } }), 503);   // 표시 없이 만들어지는 계정이 없도록
 });
 
 // ── 회원 관리 ──

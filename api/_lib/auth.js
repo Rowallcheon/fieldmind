@@ -1,7 +1,7 @@
 'use strict';
 // 로그인 공통: 챗봇 로그인(/api/auth-login)과 자료실 로그인(/api/library-login)이 같은 확인을 쓴다.
 // 비밀번호는 DB 안에서 암호화(bcrypt)되어 있고, 비교도 DB 함수(auth_login)가 한다. 이 파일은 비밀번호를 저장하거나 돌려주지 않는다.
-const { HttpError, signToken, TOKEN_TTL_SEC } = require('./http');
+const { HttpError, signToken, TOKEN_TTL_SEC, readMustChange } = require('./http');
 
 const SUPER_ADMIN_ID = 'admin';    // 최종관리자: 관리자 권한을 줄 수 있는 유일한 계정
 
@@ -23,6 +23,10 @@ function clientKey(id, req) {
   return String(id).toLowerCase() + '|' + ip;
 }
 
+// 비밀번호가 이름과 같은지 (처음 비밀번호 = 이름). 공백·대소문자·한글 조합 방식 차이는 같은 것으로 본다.
+const nameKey = v => String(v == null ? '' : v).normalize('NFC').replace(/\s+/g, '').toLowerCase();
+function sameAsName(pw, name) { const k = nameKey(name); return k !== '' && nameKey(pw) === k; }
+
 /** 아이디·비밀번호 확인 → { token, expiresIn, user } (user에는 비밀번호가 없다) */
 async function login(db, body, req, opts = {}) {
   const id = typeof body.id === 'string' ? body.id.trim() : '';
@@ -40,7 +44,8 @@ async function login(db, body, req, opts = {}) {
   fails.delete(key);
   const role = u.role === 'admin' ? 'admin' : 'user';
   if (opts.recordLogin) { try { await db.update('users', [['id', 'eq', u.id]], { last_login: new Date(now).toISOString() }); } catch (e) { /* last_login 열이 없어도 로그인은 된다 */ } }
-  return { token: signToken({ uid: u.id, name: u.name, role }), expiresIn: TOKEN_TTL_SEC, user: { id: u.id, name: u.name, dept: u.dept || '', role, status: u.status } };
+  const mustChangePw = await readMustChange(db, u.id);
+  return { token: signToken({ uid: u.id, name: u.name, role }), expiresIn: TOKEN_TTL_SEC, user: { id: u.id, name: u.name, dept: u.dept || '', role, status: u.status, mustChangePw } };
 }
 
-module.exports = { login, SUPER_ADMIN_ID, tooMany, noteFail, clientKey, _fails: fails };
+module.exports = { login, sameAsName, SUPER_ADMIN_ID, tooMany, noteFail, clientKey, _fails: fails };

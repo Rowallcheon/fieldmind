@@ -25,7 +25,7 @@ const TABLES = {
   user_chat_logs: { select: 'own',   insert: 'own',   update: 'admin', delete: 'own',   pk: 'id', owner: 'user_id' },
   chat_logs:      { select: 'admin', insert: 'user',  update: 'admin', delete: 'admin', pk: 'id' },
   app_settings:   { select: 'user',  insert: 'super', update: 'super', delete: 'super', pk: 'key', secret: ['value'] },
-  users:          { select: 'own',   insert: 'none',  update: 'none',  delete: 'none',  pk: 'id', owner: 'id', cols: USER_COLS, secret: ['pw', 'pw_hash'] },
+  users:          { select: 'own',   insert: 'none',  update: 'none',  delete: 'none',  pk: 'id', owner: 'id', cols: USER_COLS, secret: ['pw', 'pw_hash', 'must_change_pw'] },
 };
 const RPCS = { get_db_usage: 'admin', get_storage_usage: 'admin' };
 const HIDDEN_SETTINGS = ['gemini_api_key'];   // 값은 서버에만. 화면에는 앞 8자리만 보여 준다

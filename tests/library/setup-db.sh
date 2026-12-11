@@ -16,6 +16,7 @@ $P -d lib -f "$SQLDIR/library_04_video.sql"
 $P -d lib -f "$SQLDIR/library_03_user_id_cascade.sql"
 $P -d lib -c "create extension if not exists pgcrypto"
 $P -d lib -f "$SQLDIR/security_01_auth.sql"   # 서버 로그인용 데이터베이스 함수
+$P -d lib -f "$SQLDIR/security_05_must_change_pw.sql"   # 첫 비밀번호 강제 변경 표시
 $P -d lib -f "$SQLDIR/course_01_tables.sql"   # 교육과정(나의 강의실)
 $P -d lib -f "$SQLDIR/course_02_exam_cert.sql"   # 시험·수료증
 $P -d lib -f "$HERE/seed.sql"

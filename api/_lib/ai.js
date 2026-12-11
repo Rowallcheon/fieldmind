@@ -34,7 +34,7 @@ async function handleAi(req, res, body0) {
   } catch (e) {
     if (e instanceof HttpError) {
       if (e.detail) console.error('[ai]', e.status, e.message, JSON.stringify(e.detail));
-      return send(e.status, JSON.stringify({ error: { message: e.message } }));
+      return send(e.status, JSON.stringify({ error: { message: e.message, code: e.extra && e.extra.code } }));
     }
     console.error('[ai] unexpected', e && e.stack || e);
     send(500, JSON.stringify({ error: { message: '서버 오류가 발생했습니다.' } }));

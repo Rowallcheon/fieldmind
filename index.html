@@ -53,6 +53,15 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);min-height:1
 .badge-blue{background:rgba(88,166,255,.15);color:var(--info);}
 .badge-gold{background:rgba(45,95,143,.15);color:var(--accent);}
 .badge-gray{background:var(--bg3);color:var(--text3);}
+.pwf{position:fixed;inset:0;z-index:10001;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(10,18,40,.9);}
+.pwf[hidden]{display:none;}
+.pwf-card{width:100%;max-width:380px;background:#fff;border-radius:14px;padding:22px 20px;box-shadow:0 12px 40px rgba(0,0,0,.35);max-height:100%;overflow:auto;}
+.pwf-card h3{margin:0 0 6px;font-size:17px;color:var(--text);}
+.pwf-card p{margin:0 0 14px;font-size:13px;line-height:1.5;color:var(--text2,#555);}
+.pwf-err{display:none;margin:0 0 10px;font-size:12.5px;color:#d93025;}
+.pwf-row{display:flex;gap:8px;margin-top:6px;}
+.pwf-row .btn{flex:1;padding:10px 12px;}
+.pwf-out{background:#eef1f5;color:var(--text);}
 .btn{padding:8px 16px;font-size:13px;font-weight:600;font-family:var(--font);border-radius:var(--radius-sm);border:none;cursor:pointer;transition:opacity .2s,transform .1s;}
 .btn:active{transform:scale(.97);}
 .btn-primary{background:var(--accent);color:#fff;}
@@ -760,6 +769,19 @@ body.db-loading #busy-pill,body.db-loading #busy-bar{display:none !important;}  
     <div class="login-error" id="login-error"></div>
     <button class="login-btn" onclick="doLogin()">로그인</button>
   </div>
+</div>
+
+<!-- 처음 비밀번호(이름) 강제 변경: 닫을 수 없고, 바꾸거나 로그아웃해야 넘어간다 -->
+<div id="pwf" class="pwf" hidden role="dialog" aria-modal="true" aria-labelledby="pwf-title">
+  <form class="pwf-card" id="pwf-form" onsubmit="pwfSubmit();return false;" autocomplete="off">
+    <h3 id="pwf-title">비밀번호를 먼저 바꿔 주세요</h3>
+    <p>처음 비밀번호(이름)로 로그인하셨습니다. 안전을 위해 새 비밀번호로 바꾼 뒤에 사용할 수 있어요. 새 비밀번호는 이름과 다르게, 4자 이상으로 정해 주세요.</p>
+    <div class="form-group" id="pwf-cur-row" hidden><label class="form-label">현재 비밀번호</label><input class="form-input" id="pwf-cur" type="password" autocomplete="current-password" placeholder="현재(처음) 비밀번호"></div>
+    <div class="form-group"><label class="form-label">새 비밀번호</label><input class="form-input" id="pwf-new" type="password" autocomplete="new-password" placeholder="새 비밀번호 (4자 이상)"></div>
+    <div class="form-group"><label class="form-label">새 비밀번호 확인</label><input class="form-input" id="pwf-new2" type="password" autocomplete="new-password" placeholder="새 비밀번호 재입력"></div>
+    <div class="pwf-err" id="pwf-err" role="alert"></div>
+    <div class="pwf-row"><button type="button" class="btn pwf-out" id="pwf-out" onclick="pwfCancel()">로그아웃</button><button type="submit" class="btn btn-primary" id="pwf-ok">비밀번호 바꾸기</button></div>
+  </form>
 </div>
 
 <!-- CHAT -->
@@ -1749,6 +1771,7 @@ async function _sbFetch(input, init){
       body: JSON.stringify({method: method, path: u.pathname, query: qs, prefer: h.get('Prefer') || '', accept: h.get('Accept') || '', body: body}), signal: init.signal});
   };
   const res = await send(u.search.slice(1));
+  if(res.status === 403) res.clone().json().then(function(j){ if(j && j.code === 'PW_CHANGE_REQUIRED') pwfGate(); }).catch(function(){});
   let next = res.headers.get('x-next-offset');
   if(!next || method !== 'GET' || !res.ok) return res;
   const all = await res.json(), want = Number(u.searchParams.get('limit') || 1000);
@@ -2600,6 +2623,46 @@ async function doLogin(){
   _loginBusy=true;
   try{ await _doLogin(); } finally { _loginBusy=false; }
 }
+/* ── 처음 비밀번호(이름) 강제 변경 ──
+   서버가 mustChangePw 로 알려 준 회원은 비밀번호를 바꾸기 전까지 다른 요청이 모두 거절된다(403 PW_CHANGE_REQUIRED).
+   이 창은 닫을 수 없고, 바꾸거나 로그아웃해야 한다. 방금 입력한 비밀번호를 알고 있으면 현재 비밀번호 칸은 숨긴다. */
+let _pwf=null;
+function pwfForce(user, knownPw){
+  return new Promise(function(resolve){
+    _pwf={user:user, known:knownPw||'', resolve:resolve, busy:false};
+    document.getElementById('pwf-cur-row').hidden=!!_pwf.known;
+    ['pwf-cur','pwf-new','pwf-new2'].forEach(function(id){ document.getElementById(id).value=''; });
+    document.getElementById('pwf-err').style.display='none';
+    document.getElementById('pwf').hidden=false;
+    setTimeout(function(){ const f=document.getElementById(_pwf&&_pwf.known?'pwf-new':'pwf-cur'); if(f) f.focus(); }, 50);
+  });
+}
+function pwfClose(ok){ const p=_pwf; _pwf=null; document.getElementById('pwf').hidden=true; if(p) p.resolve(ok); }
+function pwfCancel(){ if(_pwf&&!_pwf.busy) pwfClose(false); }
+function pwfError(m){ const e=document.getElementById('pwf-err'); e.textContent=m; e.style.display='block'; }
+async function pwfSubmit(){
+  if(!_pwf||_pwf.busy) return;
+  const cur=_pwf.known||document.getElementById('pwf-cur').value, n1=document.getElementById('pwf-new').value, n2=document.getElementById('pwf-new2').value;
+  document.getElementById('pwf-err').style.display='none';
+  const same=function(a,b){ const k=function(v){ return String(v||'').normalize('NFC').replace(/\s+/g,'').toLowerCase(); }; return k(b)!==''&&k(a)===k(b); };
+  if(!cur){ pwfError('현재 비밀번호를 입력해 주세요.'); return; }
+  if(same(n1,_pwf.user.name)){ pwfError('비밀번호는 이름과 같게 할 수 없습니다. 다른 비밀번호를 입력해 주세요.'); return; }
+  if(n1.length<4){ pwfError('새 비밀번호는 4자 이상이어야 합니다.'); return; }
+  if(n1===cur){ pwfError('현재 비밀번호와 동일한 비밀번호입니다.'); return; }
+  if(n1!==n2){ pwfError('새 비밀번호가 일치하지 않습니다.'); return; }
+  _pwf.busy=true; document.getElementById('pwf-ok').disabled=true;
+  try{ await libApi('auth-password',{current:cur,next:n1}); }
+  catch(e){ if(_pwf){ _pwf.busy=false; } document.getElementById('pwf-ok').disabled=false; pwfError(e.message||'변경에 실패했습니다. 다시 시도해 주세요.'); return; }
+  document.getElementById('pwf-ok').disabled=false;
+  if(localStorage.getItem('remember')==='1') localStorage.setItem('saved_pw', n1);   // 저장해 둔 비밀번호도 새 것으로
+  showToast('✅ 비밀번호가 변경되었습니다.','success');
+  pwfClose(true);
+}
+/* 사용 중에 서버가 "비밀번호를 먼저 바꿔 주세요"(관리자가 비밀번호를 이름으로 되돌린 경우 등)라고 답하면 같은 창을 연다 */
+function pwfGate(){
+  if(_pwf||!currentUser) return;
+  pwfForce(currentUser,'').then(function(ok){ if(ok) location.reload(); else doLogout(); });
+}
 async function _doLogin(){
   const id=document.getElementById('login-id').value.trim();
   const pw=document.getElementById('login-pw').value;
@@ -2620,6 +2683,9 @@ async function _doLogin(){
   }
   let u=lr.user;
   libToken=lr.token;                                         // 자료를 불러오기 전에 토큰부터 (DB 요청도 이 토큰으로 서버가 확인한다)
+  if(u.mustChangePw){                                        // 처음 비밀번호(이름)면 바꾸기 전에는 아무것도 불러오지 않는다
+    if(!(await pwfForce(u,pw))){ libToken=null; err.style.display='block';err.textContent='비밀번호를 바꾸지 않으면 사용할 수 없습니다.'; return; }
+  }
   showLoadingOverlay(true);
   try{ u=await loadSessionData(u); }                        // 관리자는 전체, 일반 사용자는 내 것만 불러온다
   catch(e){ console.error('자료 불러오기 실패:',e); libToken=null; await showLoadingOverlay(false); err.style.display='block';err.textContent='자료를 불러오지 못했습니다. 접속이 몰렸을 수 있어요. 잠시 후 다시 시도해 주세요.';loginShake();return; }
@@ -2675,6 +2741,9 @@ async function restoreSession(){
   catch(e){ console.warn('로그인 복원: 서버 응답 없음(보관 정보는 그대로 둠):',e); libToken=null; return false; }
   let u=rs&&rs.user;
   if(!u||u.id!==ss.id||u.status==='inactive'){ libToken=null; clearSession(); return false; }      // 만료·삭제·비활성 → 지움
+  if(u.mustChangePw){                                                                              // 처음 비밀번호인 채 새로고침해도 바꾸기 전에는 못 넘어간다
+    if(!(await pwfForce(u,''))){ libToken=null; clearSession(); return false; }
+  }
   try{ u=await loadSessionData(u); }
   catch(e){ console.warn('로그인 복원: 자료 불러오기 실패:',e); libToken=null; return false; }
   currentUser=u; libLoginMsg='';
@@ -6334,6 +6403,7 @@ async function libApi(name,body){
     const err=new Error(res.status===404&&!j.error?'자료실 기능이 아직 설정되지 않았습니다. 관리자에게 문의해 주세요.':(j.error||'요청에 실패했습니다.'));
     err.status=res.status;err.data=j;
     if(res.status===401){libToken=null;}
+    if(res.status===403&&j.code==='PW_CHANGE_REQUIRED'&&name!=='auth-password')pwfGate();
     throw err;
   }
   return j;

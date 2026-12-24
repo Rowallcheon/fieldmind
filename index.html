@@ -6011,7 +6011,7 @@ function getFilteredLogs(){
   return chatLogs.filter(l=>{
     if(logPeriodDays===-2){
       if(logCustomFrom&&logCustomTo&&l.ts&&(l.ts<logCustomFrom||l.ts>logCustomTo)) return false;
-    } else if(logPeriodDays>=0 && l.ts && (now-l.ts)>logPeriodDays*86400000) return false;
+    } else if(logPeriodDays>=0 && l.ts && l.ts<(logPeriodDays===0?new Date(now).setHours(0,0,0,0):now-logPeriodDays*86400000)) return false;   // 0 = 「오늘」: 오늘 0시 이후
     if(catVal && l.cat!==catVal) return false;
     if(modelVal && l.model!==modelVal) return false;
     if(statusVal==='ok' && !l.ok) return false;

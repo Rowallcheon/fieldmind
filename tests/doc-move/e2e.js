@@ -40,6 +40,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   const errs = []; page.on('pageerror', e => errs.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errs.push('console: ' + m.text()); });
   await page.route('**/*', r => { const u = r.request().url(); if (authStub.match(u)) return authStub.handle(r, FIXTURE, AUTH_STATE); if (u.includes('supabase-js')) return r.fulfill({ contentType: 'application/javascript', body: STUB }); if (u.startsWith(BASE) || u.startsWith('data:') || u.startsWith('blob:')) return r.continue(); return r.abort(); });
+  let dialogs = [], accept = true; page.on('dialog', d => { dialogs.push(d.message()); accept ? d.accept() : d.dismiss(); });
   const writes = () => page.evaluate(() => window.__writes.slice());
   const clearW = () => page.evaluate(() => { window.__writes.length = 0; });
   const counts = () => page.evaluate(() => products.map(p => p.name + ':' + p.models.map(m => m.name + '(' + m.docs.map(d => d.title).join('/') + ')').join(',')).join('|'));
@@ -88,7 +89,10 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   console.log('[이동 실행]');
   await uncheckAll(); await check('결재 방법');
   await mvOpenBtn('move'); await page.waitForSelector('#modal-mv.open'); await pick('정수기', 'ERP');
-  await clearW(); await confirmMv();
+  await clearW(); dialogs = []; accept = false; await page.click('#mv-ok'); await page.waitForTimeout(300);
+  ok(dialogs.length === 1 && /복사가 아니라 "이동"/.test(dialogs[0]) && /사무행정 › 그룹웨어 \(1건\)/.test(dialogs[0]) && /정수기 › ERP/.test(dialogs[0]), '「이동」을 누르면 기존 위치에서 없어진다는 경고가 한 번 더 뜬다');
+  ok((await writes()).length === 0 && (await counts()).includes('그룹웨어(결재 방법/휴가 신청)') && await page.$eval('#modal-mv', e => e.classList.contains('open')), '경고에서 취소하면 아무것도 옮기지 않고 이동 창이 그대로 있다');
+  accept = true; await confirmMv();
   const w1 = await writes();
   ok(w1.length === 1 && w1[0].t === 'documents' && w1[0].k === 'update' && w1[0].a.model_id === 'm4' && w1[0].m.id === 'd1', '체크한 문서 1건의 모델만 DB에서 바뀐다 (documents.model_id = m4)');
   ok((await counts()).includes('정수기:CP-100(필터 교체),ERP(결재 방법)') && (await counts()).includes('그룹웨어(휴가 신청)'), '화면: 결재 방법이 정수기 › ERP로 옮겨졌고 나머지는 그대로');
@@ -102,7 +106,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   await pick('정수기', 'CP-100');
   t = await pre();
   ok(/원본은 그대로/.test(t) && /복사본을 볼 수 있는 그룹: 전체팀/.test(t), '복사 안내: 원본은 그대로, 복사본을 볼 수 있는 그룹이 보인다');
-  await clearW(); await confirmMv();
+  await clearW(); dialogs = []; await confirmMv();
+  ok(dialogs.length === 0, '복사는 원본이 남으므로 추가 경고 없이 실행된다');
   const w2 = await writes(), ins = w2.filter(x => x.t === 'documents' && x.k === 'insert').flatMap(x => x.a);
   ok(ins.length === 1 && ins[0].model_id === 'm3' && ins[0].title === '휴가 신청' && ins[0].content === '휴가 신청 방법입니다. 여기에 내용' && ins[0].id !== 'd2', '문서가 새 번호로, 내용 그대로 복사된다');
   ok((await counts()).includes('그룹웨어(휴가 신청)') && (await counts()).includes('CP-100(필터 교체/휴가 신청)'), '화면: 원본(그룹웨어)은 그대로 있고 정수기 › CP-100에 복사본이 생겼다');
@@ -139,7 +144,6 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
 
   console.log('[모델 문서 목록 안쪽 작업 막대 / 삭제]');
   await page.evaluate(() => window.__dialogMode = null);
-  let dialogs = [], accept = false; page.on('dialog', d => { dialogs.push(d.message()); accept ? d.accept() : d.dismiss(); });
   await uncheckAll(); await openLists();
   ok(await page.$$eval('.dl-inline', l => l.length >= 3 && l.every(e => getComputedStyle(e).display === 'none')), '아무것도 체크하지 않으면 모델 안쪽 작업 막대는 보이지 않는다');
   const box = page.locator('.model-docs', { hasText: '결재 방법' }).first();
@@ -168,7 +172,12 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   await bar.locator('button:has-text("삭제")').click(); await page.waitForTimeout(300);
   ok(dialogs.length === 1 && /1건을 삭제/.test(dialogs[0]) && /결재 방법/.test(dialogs[0]) && (await writes()).length === 0 && (await counts()).includes('결재 방법'), '삭제는 확인 창이 먼저 뜨고, 취소하면 아무것도 지우지 않는다');
   accept = true; dialogs = [];
+  await page.evaluate(() => { window.__realConfirm = window.confirm; let n = 0; window.confirm = () => ++n === 1; });   // 1차 확인 → 2차 최종 경고에서 취소
+  await bar.locator('button:has-text("삭제")').click(); await page.waitForTimeout(300);
+  ok((await writes()).length === 0 && (await counts()).includes('결재 방법'), '최종 경고에서 취소해도 아무것도 지우지 않는다');
+  await page.evaluate(() => { window.confirm = window.__realConfirm; });
   await bar.locator('button:has-text("삭제")').click(); await page.waitForTimeout(500);
+  ok(dialogs.length === 2 && /최종 경고/.test(dialogs[1]) && /완전히 삭제/.test(dialogs[1]), '삭제는 완전히 삭제된다는 최종 경고가 한 번 더 뜬다');
   const wd = (await writes()).filter(x => x.t === 'documents' && x.k === 'delete');
   ok(wd.length === 1 && wd[0].m.id && !(await counts()).includes('결재 방법') && (await page.textContent('#dl-count')).includes('0건'), '확인하면 DB(documents)에서 실제로 삭제되고 화면·선택 건수도 갱신된다');
   await box.locator('.dl-doc').first().locator('input').check().catch(() => {});
@@ -183,6 +192,9 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ok   ' + m); } else { fai
   await page.evaluate(() => { const i = products.findIndex(p => p.models.some(m => m.docs.length)); const j = products[i].models.findIndex(m => m.docs.length); openDocInputModal(i, j); });
   await page.waitForSelector('#existing-docs-list .doc-card');
   await clearW(); const cardsBefore = (await page.$$('#existing-docs-list .doc-card')).length;
+  accept = false; dialogs = []; await page.locator('#existing-docs-list .doc-card').first().locator('button:has-text("삭제")').click(); await page.waitForTimeout(300);
+  ok(dialogs.length === 1 && /완전히 삭제/.test(dialogs[0]) && (await writes()).length === 0 && (await page.$$('#existing-docs-list .doc-card')).length === cardsBefore, '문서 입력창의 「삭제」도 경고가 뜨고, 취소하면 남아 있다');
+  accept = true;
   await page.locator('#existing-docs-list .doc-card').first().locator('button:has-text("삭제")').click(); await page.waitForTimeout(400);
   ok((await writes()).some(x => x.t === 'documents' && x.k === 'delete') && (await page.$$('#existing-docs-list .doc-card')).length === cardsBefore - 1, '문서 입력창의 「삭제」도 이제 DB에서 실제로 삭제한다 (예전에는 화면에서만 지워짐)');
   await page.evaluate(() => closeModal('modal-doc-input'));

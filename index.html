@@ -4426,6 +4426,7 @@ async function mvDone(go){
   const t=mvTarget(),copy=MV.mode==='copy',btn=document.getElementById('mv-ok');
   const todo=MV.sel.filter(x=>x.m!==t.m);
   if(btn.disabled||!todo.length)return;
+  if(!copy&&!confirmDocMove(todo,t.p.name+' › '+t.m.name))return;     // 취소하면 이동 창은 열린 채로 남는다
   btn.disabled=true;
   let done=0;
   try{
@@ -4470,12 +4471,24 @@ async function toggleDocEnabledObj(d){
   showToast(on?'👁 챗봇이 이 문서를 다시 사용합니다.':'🙈 챗봇이 이 문서를 사용하지 않습니다. (문서는 그대로 보관됩니다)','success');
 }
 
+/* 실수 방지: 문서가 지워지거나 원래 위치에서 빠지는 작업은 실행 직전에 한 번 더 경고한다 */
+function confirmDocDelete(count,what){
+  return confirm('⚠️ 최종 경고: 완전히 삭제됩니다\n\n'+what+'\n\n문서 '+count+'건이 완전히 삭제되며 되돌릴 수 없습니다. (휴지통이 없습니다)\n\n정말 삭제하시겠습니까?');
+}
+function confirmDocMove(todo,target){
+  const by=new Map();todo.forEach(x=>{const k=x.p.name+' › '+x.m.name;by.set(k,(by.get(k)||0)+1);});
+  const from=Array.from(by);
+  const list=from.slice(0,8).map(([k,n])=>'· '+k+' ('+n+'건)').join('\n')+(from.length>8?'\n… 외 '+(from.length-8)+'곳':'');
+  return confirm('⚠️ 복사가 아니라 "이동"입니다\n\n아래 기존 위치에서는 문서 '+todo.length+'건이 없어집니다.\n'+list+'\n\n옮겨지는 곳: '+target+'\n\n원본을 그대로 두려면 [취소]를 누른 뒤 「복사」를 사용하세요.\n\n정말 이동하시겠습니까?');
+}
+
 /* 체크한 문서 삭제 (DB에서 실제로 삭제) */
 async function deleteSelectedDocs(){
   const sel=dlSelectedDocs();
   if(!sel.length){showToast('삭제할 문서를 체크하세요.','error');return;}
   const list=sel.slice(0,8).map(x=>'· '+x.p.name+' › '+x.m.name+' — '+x.d.title).join('\n')+(sel.length>8?'\n… 외 '+(sel.length-8)+'건':'');
   if(!confirm('선택한 문서 '+sel.length+'건을 삭제할까요?\n\n'+list+'\n\n삭제하면 챗봇이 더 이상 이 문서를 참고하지 못하며 되돌릴 수 없습니다.'))return;
+  if(!confirmDocDelete(sel.length,'선택한 문서'))return;
   let done=0;
   for(const x of sel){
     if(!(await dbDel('documents',{id:x.d.id})))break;                       // 실패하면 거기서 멈춤(지운 것은 그대로 반영)
@@ -4586,6 +4599,8 @@ async function addModel(){
 async function delCat(pi){
   if(!confirm('"'+products[pi].name+'" 제품군을 삭제하시겠습니까?\n(하위 모델과 문서도 모두 삭제됩니다)')) return;
   const p = products[pi];
+  const cnt = p.models.reduce((a,m)=>a+m.docs.length,0);
+  if(cnt && !confirmDocDelete(cnt,'"'+p.name+'" 제품군 전체 (모델 '+p.models.length+'개)')) return;
   // 하위 모델의 문서 먼저 삭제
   for(const m of p.models){
     for(const d of m.docs){ await dbDel('documents',{id:d.id}); }
@@ -4600,6 +4615,7 @@ async function delCat(pi){
 async function delModel(pi,mi){
   if(!confirm('"'+products[pi].models[mi].name+'" 모델을 삭제하시겠습니까?\n(하위 문서도 모두 삭제됩니다)')) return;
   const m = products[pi].models[mi];
+  if(m.docs.length && !confirmDocDelete(m.docs.length,'"'+products[pi].name+' › '+m.name+'" 모델')) return;
   // 하위 문서 먼저 삭제
   for(const d of m.docs){ await dbDel('documents',{id:d.id}); }
   await dbDel('models',{id:m.id});
@@ -4826,6 +4842,7 @@ async function delDocContent(idx){
   if(!modalDocRef)return;
   const docs=products[modalDocRef.pi].models[modalDocRef.mi].docs;
   const d=docs[idx]; if(!d) return;
+  if(!confirmDocDelete(1,'「'+d.title+'」')) return;
   if(d.id && !(await dbDel('documents',{id:d.id}))){ showToast('DB 삭제 실패. 문서를 지우지 못했습니다.','error'); return; }   // 예전에는 화면에서만 지워지고 DB에는 남았음
   docs.splice(idx,1); _dlSel.delete(dlKey(d));
   renderExistingDocs(); renderDocTree(); renderDash();

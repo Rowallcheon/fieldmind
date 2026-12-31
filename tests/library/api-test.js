@@ -398,6 +398,26 @@ async function upload(token, fileName, bytes, extra) {
     assert.equal((await api('auth-password', { current: 'pw2', next: '이현장' }, t1)).status, 400);
   });
 
+  console.log('[아이디 변경(승진) — 기존 기록이 따라와야 저장된다]');
+  await step('연쇄 변경이 꺼진 DB(운영과 같은 상태)에서는 대화 기록·그룹·문의가 있는 회원의 아이디 변경이 409 로 막힌다 → library_03 적용 후에는 저장되고 기록이 따라온다', async () => {
+    const q = t => shim.pool.query(t);
+    const noCascade = async () => { for (const [t, c] of [['inquiries', 'inquiries_user_id_fkey'], ['user_chat_logs', 'user_chat_logs_user_id_fkey'], ['group_members', 'group_members_user_id_fkey']]) await q(`alter table ${t} drop constraint ${c}; alter table ${t} add constraint ${c} foreign key (user_id) references users(id) on delete cascade`); };
+    await noCascade();   // 운영 DB 와 같은 상태
+    await q("insert into users(id,pw,name,dept) values ('promo1','x','승진자','설치') on conflict do nothing");
+    await q("insert into group_members values ('g1','promo1') on conflict do nothing");
+    await q("insert into inquiries(id,user_id,title) values ('qpromo','promo1','문의') on conflict do nothing");
+    await q("insert into user_chat_logs(user_id,ts) values ('promo1', 1)");
+    const before = await api('user-admin', { op: 'update', id: 'promo1', changes: { newId: 'promo1b' } }, A);
+    assert.equal(before.status, 409, '재현: ' + JSON.stringify(before.json));
+    assert.equal((await q("select count(*)::int n from users where id='promo1'")).rows[0].n, 1, '실패하면 원래 아이디 그대로');
+    await q(require('fs').readFileSync(require('path').join(__dirname, '../../docs/sql/library_03_user_id_cascade.sql'), 'utf8'));   // 운영에 적용할 SQL 그대로
+    const after = await api('user-admin', { op: 'update', id: 'promo1', changes: { newId: 'promo1b' } }, A);
+    assert.equal(after.status, 200, JSON.stringify(after.json));
+    const n = async t => (await q(`select count(*)::int n from ${t} where user_id='promo1b'`)).rows[0].n;
+    assert.deepEqual([await n('group_members'), await n('inquiries'), await n('user_chat_logs')], [1, 1, 1]);
+    await q("delete from users where id='promo1b'");
+  });
+
   console.log('\n통과 ' + pass + ' / 실패 ' + fails.length);
   if (fails.length) console.log('실패 목록:\n - ' + fails.join('\n - '));
   await Promise.all([shim.close(), s3.close(), drive.close(), srv.close()]); await shim.pool.end();
